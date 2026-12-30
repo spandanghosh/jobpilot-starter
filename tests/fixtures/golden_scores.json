@@ -1,0 +1,30 @@
+{
+ "AI Engineer|Bengaluru, India|Build LLM agents and multi-agent orchestration in Python and FastAPI for payments fraud and AML compliance. RAG, MCP, evaluation, production reliability. 2+ years of experience.": [
+  70.1,
+  "genai"
+ ],
+ "Backend Engineer|Bengaluru, India|Backend services in Java and Spring Boot microservices, REST APIs, Redis, cloud. 3+ years of experience.": [
+  60.4,
+  "backend"
+ ],
+ "Software Engineer|Bengaluru, India|Kubernetes operators in Go (golang), Terraform, SRE on-call, networking, kernel tuning, devops. Some Python. 3+ years of experience.": [
+  18.3,
+  "backend"
+ ],
+ "Applied AI Engineer|Bengaluru, India|Applied AI engineer for molecular design and drug discovery with chemistry and biology teams. Python, LLM agents. 3+ years of experience.": [
+  53.0,
+  "genai"
+ ],
+ "Senior AI Engineer|Berlin, Germany|Build LLM agents and multi-agent orchestration in Python and FastAPI for payments fraud and AML compliance. RAG, MCP, evaluation, production reliability. 2+ years of experience.": [
+  73.1,
+  "genai"
+ ],
+ "ML Engineer|London, United Kingdom|PyTorch research, CUDA, 3+ years. Python.": [
+  38.3,
+  "genai"
+ ],
+ "Java Developer|Pune, India|Java Spring Boot KYC banking 2+ years": [
+  74.3,
+  "backend"
+ ]
+}

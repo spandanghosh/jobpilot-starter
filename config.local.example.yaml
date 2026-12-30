@@ -1,0 +1,31 @@
+# Copy to config.local.yaml and fill in. config.local.yaml is gitignored.
+identity:                            # used to fill application forms
+  first_name: Your
+  last_name: Name
+  email: "YOUR_EMAIL@example.com"
+  phone: "+91-XXXXXXXXXX"
+  linkedin: https://www.linkedin.com/in/your-handle/
+  current_company: CurrentCo
+  current_ctc_lpa: 0
+  expected_ctc_lpa: 0
+  notice_period_days: 30
+  years_experience: 2.5
+
+answers:                             # keyword -> answer for custom questions. Unmatched REQUIRED
+  "notice period": "30 days"         # questions send the job to the review queue (Tier B).
+  "require sponsorship": "Yes"       # for roles outside India
+  "authorized to work in india": "Yes"
+  "willing to relocate": "Yes"
+  "how did you hear": "Company careers page"
+  "current ctc": "X LPA"
+  "expected ctc": "Y LPA"
+  "years of experience": "2.5"
+  "gender": "Prefer not to say"
+  "veteran": "I am not a protected veteran"
+  "disability": "I do not wish to answer"
+
+exclusions:
+  companies: [your current employer, its parent company]
+  domains: [currentco.com]
+outreach:
+  sender_name: Your Name

@@ -1,0 +1,66 @@
+# EXAMPLE bullet bank. Copy to profile/master_profile.yaml (gitignored) and replace with
+# your own TRUE bullets. The tailor only selects, reorders and optionally rewords these.
+name: Alex Example
+headline_by_track:
+  genai: AI Engineer | LLM agents, Python backends
+  backend: Software Engineer | Java, Spring Boot, distributed systems
+contact:
+  email: alex@example.com
+  phone: "+91-0000000000"
+  location: Bengaluru, India
+  linkedin: https://www.linkedin.com/in/your-handle/
+  github: ""
+summary_by_track:
+  genai: >-
+    Software engineer building production LLM agent workflows, with a background in Java
+    microservices.
+  backend: >-
+    Backend engineer building Java and Python services, now shipping LLM features.
+outreach:
+  current: I'm a software engineer on an applied AI team.
+  previous: Before that I built Java services for a large bank.
+  ai_hook: engineer who ships production AI agents
+  backend_hook: application from a backend engineer
+  proof: Recently I shipped an LLM agent pipeline to production.
+experience:
+  - company: Example Payments
+    title: Software Engineer 2
+    location: Bengaluru
+    dates: 2025 - Present
+    bullets:
+      - id: ex_agent
+        text: Built a multi-step LLM agent pipeline that triages alerts and posts a verdict to chat.
+        tags: [agents, llm, python, fastapi, orchestration, fintech, production, genai]
+        weight: 10
+      - id: ex_tests
+        text: Added an async pytest suite with mocked HTTP dependencies for the pipeline.
+        tags: [testing, python, pytest, reliability]
+        weight: 6
+  - company: Example Bank
+    title: Software Engineer
+    location: Pune
+    dates: 2023 - 2025
+    bullets:
+      - id: ex_java
+        text: Built Java and Spring Boot microservices for client onboarding checks.
+        tags: [java, spring-boot, microservices, backend, kyc, banking]
+        weight: 9
+projects:
+  - name: Side Project
+    subtitle: Voice assistant
+    bullets:
+      - id: ex_proj
+        text: Built a voice assistant with FastAPI, Redis and an open-weights LLM.
+        tags: [agents, llm, python, fastapi, redis, speech, genai]
+        weight: 8
+education:
+  - school: Example University
+    degree: B.Tech, Computer Science
+    detail: ""
+skills:
+  languages: [Python, Java, SQL]
+  genai: [LLM agents, Prompt engineering, RAG]
+  backend: [Spring Boot, FastAPI, Microservices, Redis]
+  data_cloud: [Azure]
+  testing: [pytest]
+  ml: []

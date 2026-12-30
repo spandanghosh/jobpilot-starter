@@ -1,0 +1,42 @@
+[project]
+name = "jobpilot"
+version = "0.2.0"
+description = "Personal job-search pipeline: fetch, filter, tailor one-page CVs, apply, draft outreach"
+requires-python = ">=3.11"
+dependencies = [
+  "requests>=2.32.3",
+  "PyYAML>=6.0.2",
+  "Jinja2>=3.1.6",
+  "pypdf>=5.1.0",
+  "playwright>=1.49.0",
+]
+
+[project.optional-dependencies]
+llm = ["anthropic>=0.40.0"]
+dev = ["pytest>=8", "ruff>=0.8", "bandit>=1.8", "pip-audit>=2.7", "detect-secrets>=1.5"]
+
+[project.scripts]
+jobpilot = "jobpilot.cli:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["jobpilot*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]          # CI runs plain `pytest`; make the package importable from the repo root
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "S"]
+ignore = ["E501", "S101", "S603", "S607", "B904"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]

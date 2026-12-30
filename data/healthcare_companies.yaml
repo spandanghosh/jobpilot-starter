@@ -1,0 +1,4 @@
+# Healthcare employers with public Greenhouse/Lever/Ashby boards are rare; most hospitals use
+# Workday, SmartRecruiters or national portals (HSE, NHS Jobs). Add boards here when you find them,
+# and add portal jobs to data/inbox.jsonl. `python -m jobpilot validate-companies` checks entries.
+companies: []

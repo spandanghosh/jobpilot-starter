@@ -1,0 +1,5 @@
+# `crontab -e`, then paste. Times are local (set your machine to IST). Edit the path.
+JP=/path/to/jobpilot
+30 8  * * * cd $JP && .venv/bin/python -m jobpilot run >> out/cron.log 2>&1
+30 19 * * * cd $JP && .venv/bin/python -m jobpilot run >> out/cron.log 2>&1
+0  22 * * * cd $JP && .venv/bin/python -m jobpilot digest --with-outreach >> out/cron.log 2>&1

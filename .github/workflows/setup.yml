@@ -1,0 +1,54 @@
+name: jobpilot-setup
+# Run once after creating your repository from the template: creates your me/ folder from the
+# examples and commits it. Then edit the files on github.com (pencil icon). Safe to re-run: it never
+# overwrites files you already have.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse to run on a public repository
+        if: ${{ !github.event.repository.private }}
+        run: |
+          echo "Make this repository private first (Settings > General > Danger Zone > Change visibility)."
+          echo "Your CV facts and contact details will live in it."
+          exit 1
+      - uses: actions/checkout@v4
+      - name: Create me/ from the examples (existing files are kept)
+        env:
+          HAS_SECRETS: ${{ secrets.JOBPILOT_LOCAL_CONFIG_B64 != '' || secrets.JOBPILOT_PROFILE_B64 != '' }}
+        run: |
+          if ls me/profiles/*.md >/dev/null 2>&1 || [ "$HAS_SECRETS" = "true" ]; then
+            echo "This repository is already set up (profiles or secrets exist). Nothing to do."; exit 0
+          fi
+          mkdir -p me/profiles
+          for f in $(cd examples/me && find . -type f); do
+            if [ ! -e "me/$f" ]; then mkdir -p "me/$(dirname "$f")"; cp "examples/me/$f" "me/$f"; echo "created me/$f"; fi
+          done
+      - name: Commit
+        run: |
+          git config user.name "jobpilot-setup"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add me
+          if git diff --cached --quiet; then echo "me/ already set up, nothing to do"; exit 0; fi
+          git commit -m "jobpilot: create me/ from examples"
+          git push || { echo "::error::push failed: if main is protected, allow GitHub Actions to push or create me/ by hand"; exit 1; }
+      - name: Next steps
+        run: |
+          {
+            echo "### Next: edit these files on github.com"
+            echo "1. me/bank.yaml: your CV facts (true bullets only), or ask Claude: 'import my CV'"
+            echo "2. me/identity.yaml: name, email, phone, form answers"
+            echo "3. me/profiles/*.md: the jobs you want (one file per search)"
+            echo "Then Actions > jobpilot-schedule > Run workflow > mode dry-run."
+            echo ""
+            echo "### Before your first run"
+            echo "- Time zone: runs are set for India (08:37 and 19:37). Elsewhere? Ask Claude 'set me up', or see SETUP.md."
+            echo "- Emails: github.com > Settings > Notifications > turn on email for Issues, or you won't see the daily report."
+            echo "- auto_submit is false: nothing is submitted until you turn it on in me/identity.yaml."
+          } >> "$GITHUB_STEP_SUMMARY"

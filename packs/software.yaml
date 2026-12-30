@@ -1,0 +1,164 @@
+# Profession pack: vocabulary and scoring rules for software / AI / backend roles.
+# Edit or copy this file to make a pack for another profession.
+name: software
+description: Software, AI/ML and backend engineering (tech companies, fintech).
+synonyms:
+  agent: agents
+  agentic: agents
+  multi-agent: agents
+  autonomous agents: agents
+  llm: llm
+  large language model: llm
+  gpt: llm
+  claude: llm
+  llama: llm
+  generative ai: genai
+  genai: genai
+  gen ai: genai
+  rag: rag
+  retrieval: rag
+  vector: rag
+  embedding: rag
+  prompt: prompt-engineering
+  mcp: mcp
+  model context protocol: mcp
+  langgraph: orchestration
+  orchestration: orchestration
+  workflow: orchestration
+  dag: dag
+  python: python
+  fastapi: fastapi
+  java: java
+  spring: spring-boot
+  microservice: microservices
+  distributed: microservices
+  backend: backend
+  api: apis
+  rabbitmq: rabbitmq
+  kafka: rabbitmq
+  redis: redis
+  queue: rabbitmq
+  azure: azure
+  gcp: cloud
+  aws: cloud
+  cloud: cloud
+  pytest: testing
+  testing: testing
+  test automation: testing
+  reliab: reliability
+  payments: fintech
+  fintech: fintech
+  banking: banking
+  financial: fintech
+  aml: aml
+  anti-money: aml
+  kyc: kyc
+  fraud: risk
+  risk: risk
+  compliance: compliance
+  speech: speech
+  voice: speech
+  asr: asr
+  whisper: asr
+  machine learning: ml
+  deep learning: deep-learning
+  few-shot: few-shot
+  evaluation: quality
+  evals: quality
+  production: production
+  platform: platform
+off_profile:
+  golang: go
+  ' go ': go
+  rust: rust
+  c++: cpp
+  kubernetes: k8s
+  terraform: infra-as-code
+  react: frontend
+  typescript: frontend
+  node.js: node
+  scala: scala
+  spark: spark
+  kotlin: kotlin
+  swift: swift
+  ios: mobile
+  android: mobile
+  devops: devops
+  sre: sre
+  site reliability: sre
+  networking: networking
+  kernel: systems
+  embedded: embedded
+  firmware: embedded
+  cuda: gpu
+  pytorch: pytorch
+  research scientist: research
+off_domain:
+- molecular
+- biology
+- chemistry
+- drug discovery
+- clinical trial
+- genomic
+- protein
+- hardware design
+- semiconductor
+- life sciences
+off_domain_penalty: 18
+title_boosts:
+- pattern: \b(ai|genai|llm|agentic|agents?|ml|machine learning|applied ai)\b
+  points: 12
+  reason: AI title
+- pattern: \b(backend|back-end|software engineer|software development engineer|sde|developer)\b
+  points: 6
+  reason: ''
+senior_pattern: \b(senior|sr\.?)\b
+senior_penalty: 4
+domain_boosts:
+- tags:
+  - fintech
+  - aml
+  - kyc
+  - banking
+  - compliance
+  - risk
+  points: 6
+  reason: fintech domain
+angles:
+  genai:
+  - ai engineer
+  - genai
+  - generative
+  - llm
+  - machine learning
+  - ml engineer
+  - applied ai
+  - agent
+  - forward deployed
+  - 'ai '
+default_angle: backend
+skill_labels:
+  languages: Languages
+  genai: GenAI
+  backend: Backend
+  data_cloud: Data and cloud
+  testing: Testing
+  ml: ML
+skill_order:
+  genai:
+  - languages
+  - genai
+  - backend
+  - data_cloud
+  - testing
+  - ml
+  backend:
+  - languages
+  - backend
+  - data_cloud
+  - genai
+  - testing
+outreach_roles:
+- engineering manager
+- technical recruiter
+- talent acquisition

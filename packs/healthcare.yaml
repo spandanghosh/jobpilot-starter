@@ -1,0 +1,84 @@
+# Profession pack: nursing and clinical roles. Copy and edit for other healthcare professions.
+name: healthcare
+description: Registered nurses and clinical roles (hospitals, clinics, care providers).
+synonyms:
+  registered nurse: nursing
+  staff nurse: nursing
+  " rn ": nursing
+  nursing: nursing
+  intensive care: critical-care
+  critical care: critical-care
+  icu: critical-care
+  hdu: critical-care
+  ventilat: ventilation
+  patient care: patient-care
+  patient assessment: patient-care
+  medication administration: medication
+  medication: medication
+  triage: triage
+  emergency: emergency
+  a&e: emergency
+  wound care: wound-care
+  infection control: infection-control
+  infection prevention: infection-control
+  electronic health record: ehr
+  ehr: ehr
+  epic: ehr
+  cerner: ehr
+  care plan: care-planning
+  discharge planning: care-planning
+  paediatric: paediatrics
+  pediatric: paediatrics
+  theatre: perioperative
+  operating room: perioperative
+  perioperative: perioperative
+  oncology: oncology
+  cardiac: cardiac
+  telemetry: cardiac
+  bls: bls
+  basic life support: bls
+  acls: acls
+  advanced life support: acls
+  nmbi: registration
+  nmc pin: registration
+  nursing registration: registration
+  mentoring: mentoring
+  preceptor: mentoring
+off_profile:
+  midwife: midwifery
+  pharmacist: pharmacy
+  physiotherap: physiotherapy
+  radiograph: radiography
+  dental: dental
+  veterinary: veterinary
+  surgeon: medical-doctor
+  physician: medical-doctor
+  consultant psychiatrist: medical-doctor
+off_domain: []
+off_domain_penalty: 18
+title_boosts:
+  - pattern: \b(icu|intensive care|critical care|hdu)\b.*\bnurse\b|\bnurse\b.*\b(icu|intensive care|critical care)\b
+    points: 12
+    reason: critical-care nurse title
+  - pattern: \b(registered nurse|staff nurse|clinical nurse|nurse)\b
+    points: 8
+    reason: nurse title
+senior_pattern: \b(senior|clinical nurse manager|director)\b
+senior_penalty: 4
+domain_boosts:
+  - tags: [critical-care, ventilation]
+    points: 6
+    reason: critical-care work
+angles:
+  critical-care: [icu, intensive care, critical care, hdu]
+default_angle: general
+skill_labels:
+  clinical: Clinical skills
+  certifications: Certifications
+  registration: Registration
+  systems: Systems
+  languages: Languages
+skill_order:
+  critical-care: [registration, certifications, clinical, systems, languages]
+  general: [registration, clinical, certifications, systems, languages]
+outreach_roles: [nurse manager, director of nursing, healthcare recruiter]

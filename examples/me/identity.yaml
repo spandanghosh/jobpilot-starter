@@ -1,0 +1,29 @@
+# Your contact details and standard answers for application forms. This folder lives in your
+# PRIVATE repository; edit it on github.com (pencil icon). Never make the repository public.
+identity:
+  first_name: Alex
+  last_name: Example
+  email: alex@example.com
+  phone: "+00-0000000000"
+  linkedin: https://www.linkedin.com/in/your-handle/
+  notice_period_days: 30
+
+# keyword in the question -> answer. Sponsorship, work authorisation, citizenship, criminal record
+# and similar questions are NEVER answered from here: the engine handles them by country or leaves
+# them to you. Equal-opportunity answers are used only if you add them yourself.
+answers:
+  notice period: "30 days"
+  willing to relocate: "Yes"
+  how did you hear: "Company careers page"
+
+# Optional, once you trust it (defaults: 25 a day across all profiles, auto-submit off):
+# daily_application_cap: 10
+# apply:
+#   auto_submit: true
+
+exclusions:
+  companies: []                 # e.g. your current employer: never applied to, never contacted
+  domains: []
+
+outreach:
+  sender_name: Alex Example

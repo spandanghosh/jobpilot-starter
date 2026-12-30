@@ -1,0 +1,20 @@
+name: Sam Nurse
+contact: {email: sam@example.com, phone: "+353-000000", location: "Dublin, Ireland", linkedin: "https://www.linkedin.com/in/x/"}
+headline_by_track: {critical-care: ICU Staff Nurse | Critical care, general: Registered Nurse}
+summary_by_track: {critical-care: ICU nurse with five years in adult critical care., general: Registered nurse with five years of experience.}
+experience:
+  - company: St Example University Hospital
+    title: Staff Nurse, Adult ICU
+    location: Dublin
+    dates: 2021 - Present
+    bullets:
+      - {id: n1, text: Cared for ventilated patients in a 20-bed adult intensive care unit., tags: [critical-care, ventilation, patient-care, nursing], weight: 10}
+      - {id: n2, text: Administered medication and maintained care plans in the electronic health record., tags: [medication, care-planning, ehr, nursing], weight: 7}
+      - {id: n3, text: Precepted new graduate nurses on infection control and triage., tags: [mentoring, infection-control, triage], weight: 5}
+projects: []
+education: [{school: Example University, degree: BSc Nursing, detail: ""}]
+skills:
+  registration: [NMBI registered]
+  certifications: [BLS, ACLS]
+  clinical: [Ventilation, Patient assessment, Infection control]
+  systems: [Epic]

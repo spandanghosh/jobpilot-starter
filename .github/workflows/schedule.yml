@@ -1,0 +1,241 @@
+name: jobpilot-schedule
+# Runs in GitHub's cloud: your laptop can be off.
+# Times are UTC (IST = UTC+5:30). Odd minutes avoid GitHub's top-of-the-hour queue.
+on:
+  schedule:
+    - cron: "7 3 * * *"     # 08:37 IST  morning run (update emailed as soon as it finishes)
+    - cron: "31 3 * * *"    # 09:01 IST  morning check-in (alerts if the run didn't happen)
+    - cron: "7 14 * * *"    # 19:37 IST  evening run (update emailed as soon as it finishes)
+    - cron: "37 14 * * *"   # 20:07 IST  evening check-in
+    - cron: "37 16 * * *"   # 22:07 IST  daily digest + outreach drafts
+    - cron: "37 15 * * 0"   # Sun 21:07 IST  weekly pilot report (every application + the CV sent)
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "run | dry-run | digest | status-morning | status-evening | weekly | probe | inspect | rehearse"
+        default: dry-run
+      slot:
+        description: "morning | evening | manual (set by the on-time scheduler so reports label the run right)"
+        default: manual
+
+env:
+  JOBPILOT_TZ: Asia/Kolkata   # your time zone (IANA name). The crons above are UTC; "set me up" adjusts both.
+
+permissions:
+  contents: write   # CV library release (downloadable CV per job); nothing else is written
+  issues: write
+
+concurrency:
+  group: jobpilot
+  cancel-in-progress: false
+
+jobs:
+  jobpilot:
+    # never runs on a public repository (CVs, phone and email would be downloadable by anyone);
+    # skipped instead of failed, so a public template copy doesn't file failure issues
+    if: ${{ github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          # quiet installs: the output is printed only when a step fails
+          pip install -q --disable-pip-version-check -r requirements.txt
+          # Chromium is needed to render CVs (run / dry-run / weekly), not for check-ins or the digest
+          if [ "${{ github.event.schedule }}" != "31 3 * * *" ] && [ "${{ github.event.schedule }}" != "37 14 * * *" ]; then
+            if ! python -m playwright install --with-deps chromium > /tmp/playwright-install.log 2>&1; then
+              cat /tmp/playwright-install.log; exit 1
+            fi
+            echo "chromium installed"
+          fi
+
+      - name: Personal files (secrets if set, otherwise the me/ folder)
+        env:
+          PROFILE_B64: ${{ secrets.JOBPILOT_PROFILE_B64 }}
+          LOCAL_B64: ${{ secrets.JOBPILOT_LOCAL_CONFIG_B64 }}
+        run: |
+          if [ -n "$PROFILE_B64" ]; then echo "$PROFILE_B64" | base64 -d > profile/master_profile.yaml; fi
+          if [ -n "$LOCAL_B64" ]; then echo "$LOCAL_B64" | base64 -d > config.local.yaml; fi
+          if [ ! -f config.local.yaml ] && [ ! -f me/identity.yaml ]; then
+            echo "::error::No identity/config (exclusions, answers). Run 'jobpilot-setup' or restore the JOBPILOT_LOCAL_CONFIG_B64 secret."
+            exit 1
+          fi
+          if [ ! -f profile/master_profile.yaml ] && [ ! -f me/bank.yaml ]; then
+            echo "::error::No knowledge bank. Run the 'jobpilot-setup' workflow once, then edit me/bank.yaml (or add the JOBPILOT_PROFILE_B64 secret)."
+            exit 1
+          fi
+
+      - name: Restore tracker state
+        uses: actions/cache/restore@v4
+        with:
+          path: data/jobpilot.sqlite
+          key: jobpilot-state-v2-${{ github.run_id }}
+          restore-keys: jobpilot-state-v2-
+
+      - name: Pick mode
+        id: mode
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_SLOT: ${{ inputs.slot }}
+        run: |
+          case "$SCHEDULE" in
+            "37 16 * * *") MODE=digest ;;
+            "31 3 * * *") MODE=status-morning ;;
+            "37 14 * * *") MODE=status-evening ;;
+            "37 15 * * 0") MODE=weekly ;;
+            "") MODE="$INPUT_MODE" ;;
+            *) MODE=run ;;
+          esac
+          case "$MODE" in run|dry-run|digest|status-morning|status-evening|weekly|probe|inspect|rehearse) ;; *) echo "invalid mode"; exit 1 ;; esac
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          case "$SCHEDULE" in "7 3 * * *") SLOT=morning ;; "7 14 * * *") SLOT=evening ;; *) SLOT=manual ;; esac
+          if [ -z "$SCHEDULE" ]; then case "$INPUT_SLOT" in morning|evening) SLOT="$INPUT_SLOT" ;; esac; fi
+          echo "slot=$SLOT" >> "$GITHUB_OUTPUT"
+
+      - name: Self-check
+        if: steps.mode.outputs.mode == 'run' || steps.mode.outputs.mode == 'dry-run'
+        run: |
+          python -m jobpilot profiles || true
+          python -m jobpilot doctor || true
+
+      - name: Run pipeline
+        if: steps.mode.outputs.mode == 'run' || steps.mode.outputs.mode == 'dry-run'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}   # security-code relay issue + CV upload at apply time (cv-library release)
+          MODE: ${{ steps.mode.outputs.mode }}
+          JOBPILOT_SLOT: ${{ steps.mode.outputs.slot }}
+          JOBPILOT_SCHEDULE: ${{ github.event.schedule }}   # the trace shows scheduled vs started time
+        run: |
+          # job-by-job trace: run summary (top of this page) + out/trace.jsonl in the artifact
+          # exit 0 ok | 1 finished with contained errors (warning) | 2 fatal (fail the job)
+          set +e
+          if [ "$MODE" = "dry-run" ]; then python -m jobpilot run --dry-run; else python -m jobpilot run; fi
+          code=$?
+          if [ $code -eq 1 ]; then echo "::warning::run finished with contained errors, see run summary"; fi
+          [ $code -ge 2 ] && exit 1 || exit 0
+
+      - name: Email the run update only for a manual dry run (scheduled runs report once a day, at night)
+        if: always() && steps.mode.outputs.mode == 'dry-run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/post_issue.sh out/update_title.txt out/update.md
+
+      - name: Probe real application forms (no upload, no submit)
+        if: steps.mode.outputs.mode == 'probe'
+        run: python -m jobpilot probe --limit 15
+      - name: Inspect forms (every question real forms ask; no typing, no upload)
+        if: steps.mode.outputs.mode == 'inspect'
+        run: python -m jobpilot inspect --limit 24
+      - name: Rehearse (fill real forms like a run; no upload, no submit)
+        if: steps.mode.outputs.mode == 'rehearse'
+        run: python -m jobpilot rehearse --limit 16
+
+      - name: Check-in (watchdog)
+        if: startsWith(steps.mode.outputs.mode, 'status-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          python -m jobpilot status --slot "${MODE#status-}"
+          if [ -f out/status_alert ]; then ./scripts/post_issue.sh out/status_title.txt out/status.md; fi
+
+      - name: Weekly pilot report (every application + the exact CV sent)
+        if: steps.mode.outputs.mode == 'weekly'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python -m jobpilot weekly
+          ./scripts/post_issue.sh out/weekly_title.txt out/weekly.md
+
+      - name: Keep the weekly files for 90 days (CSV + every CV PDF)
+        if: steps.mode.outputs.mode == 'weekly'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jobpilot-weekly-report-${{ github.run_id }}   # distinct from the general upload's name
+          path: out/weekly/
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: Digest and outreach drafts
+        if: steps.mode.outputs.mode == 'digest'
+        env:
+          # free email finders / verifiers (jobpilot/providers.py); any secret left unset is skipped
+          HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
+          SNOV_CLIENT_ID: ${{ secrets.SNOV_CLIENT_ID }}
+          SNOV_CLIENT_SECRET: ${{ secrets.SNOV_CLIENT_SECRET }}
+          TOMBA_KEY: ${{ secrets.TOMBA_KEY }}
+          TOMBA_SECRET: ${{ secrets.TOMBA_SECRET }}
+          MAILBOXVALIDATOR_KEY: ${{ secrets.MAILBOXVALIDATOR_KEY }}
+          QEV_KEY: ${{ secrets.QEV_KEY }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
+          GITHUB_TOKEN: ${{ github.token }}   # uploads CV PDFs to the private cv-library release
+        run: |
+          set +e
+          python -m jobpilot digest --with-outreach
+          code=$?
+          [ $code -ge 2 ] && exit 1 || exit 0
+
+      - name: Open the nightly issue (GitHub emails it to you)
+        if: steps.mode.outputs.mode == 'digest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -s out/digest_title.txt ] || cp out/email_subject.txt out/digest_title.txt 2>/dev/null || echo "jobpilot $(date -u +%F) daily report" > out/digest_title.txt
+          ./scripts/post_issue.sh out/digest_title.txt out/summary.md
+
+      - name: Report a failed run as an issue (fallback notification)
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          {
+            echo "@${{ github.repository_owner }} the scheduled jobpilot run failed. Log: $RUN_URL"
+            echo
+            if [ -f out/run_report.json ]; then echo '```json'; head -c 6000 out/run_report.json; echo; echo '```'; fi
+          } > /tmp/fail.md
+          gh issue create --title "jobpilot run FAILED $(date -u +%F' '%H:%M)Z" --body-file /tmp/fail.md \
+            --assignee "${{ github.repository_owner }}" || gh issue create --title "jobpilot run FAILED" --body-file /tmp/fail.md || true
+
+      - name: Save tracker state
+        # dry runs read real state but never write it back (they would mark jobs as handled)
+        if: always() && steps.mode.outputs.mode != 'dry-run'
+        uses: actions/cache/save@v4
+        with:
+          path: data/jobpilot.sqlite
+          key: jobpilot-state-v2-${{ github.run_id }}
+
+      - name: Upload CVs, screenshots, drafts, digest
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jobpilot-${{ steps.mode.outputs.mode }}-${{ github.run_id }}
+          path: |
+            out/
+            !out/weekly/
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Remove personal files from the runner
+        if: always()
+        run: rm -f profile/master_profile.yaml config.local.yaml

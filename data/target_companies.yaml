@@ -1,0 +1,99 @@
+# Companies whose public job boards jobpilot polls directly (no login, no scraping of
+# job portals). Every entry was verified working in CI (Dec 2026); CI re-checks them on every
+# push (`python -m jobpilot validate-companies`), so a board that breaks later shows as a warning.
+#
+# ats: greenhouse -> https://boards-api.greenhouse.io/v1/boards/<slug>/jobs
+#      lever      -> https://api.lever.co/v0/postings/<slug>?mode=json
+#      ashby      -> https://api.ashbyhq.com/posting-api/job-board/<slug>
+#
+# sponsor: true means the company is known to hire from abroad with visa support
+# for at least some engineering roles (still check each JD).
+
+companies:
+  # --- AI-first and devtools (India offices or global remote) ---
+  - {name: Anthropic, ats: greenhouse, slug: anthropic, sponsor: true}
+  - {name: OpenAI, ats: ashby, slug: openai, sponsor: true}
+  - {name: Databricks, ats: greenhouse, slug: databricks, sponsor: true}
+  - {name: Cohere, ats: ashby, slug: cohere, sponsor: true}
+  - {name: Notion, ats: ashby, slug: notion, sponsor: true}
+  - {name: Linear, ats: ashby, slug: linear, sponsor: false}
+  - {name: n8n, ats: ashby, slug: n8n, sponsor: true}
+  - {name: ElevenLabs, ats: ashby, slug: elevenlabs, sponsor: true}
+
+  # --- Fintech / payments (your domain edge: AML, KYC, payments) ---
+  - {name: Stripe, ats: greenhouse, slug: stripe, sponsor: true}
+  - {name: Adyen, ats: greenhouse, slug: adyen, sponsor: true}
+  - {name: Coinbase, ats: greenhouse, slug: coinbase, sponsor: true}
+  - {name: Ramp, ats: ashby, slug: ramp, sponsor: false}
+  - {name: N26, ats: greenhouse, slug: n26, sponsor: true}
+  - {name: Sardine, ats: ashby, slug: sardine, sponsor: false}
+  - {name: Plaid, ats: ashby, slug: plaid, sponsor: true}
+
+  # --- Infra / SaaS with Bengaluru engineering ---
+  - {name: Cloudflare, ats: greenhouse, slug: cloudflare, sponsor: true}
+  - {name: GitLab, ats: greenhouse, slug: gitlab, sponsor: false}
+  - {name: Datadog, ats: greenhouse, slug: datadog, sponsor: true}
+  - {name: MongoDB, ats: greenhouse, slug: mongodb, sponsor: true}
+  - {name: Elastic, ats: greenhouse, slug: elastic, sponsor: true}
+  - {name: Twilio, ats: greenhouse, slug: twilio, sponsor: true}
+  - {name: Rubrik, ats: greenhouse, slug: rubrik, sponsor: true}
+
+  # --- Europe (Blue Card / HSM friendly) ---
+  - {name: Celonis, ats: greenhouse, slug: celonis, sponsor: true}
+  - {name: Miro, ats: ashby, slug: miro, sponsor: true}
+  - {name: Trade Republic, ats: greenhouse, slug: traderepublic, sponsor: true}
+  - {name: HelloFresh, ats: greenhouse, slug: hellofresh, sponsor: true}
+
+  # --- Australia ---
+
+  # ---- Added Dec 2026 (feat/more-boards). Each slug was checked on its public board or a
+  # ---- posting page; CI's validate-companies confirms the API on the next push.
+  # --- India: fintech / payments ---
+  - {name: Razorpay, ats: greenhouse, slug: razorpaysoftwareprivatelimited, sponsor: false}
+  - {name: CRED, ats: lever, slug: cred, sponsor: false}
+  - {name: Zeta, ats: lever, slug: zeta, sponsor: false}
+  - {name: Nium, ats: lever, slug: nium, sponsor: false}
+
+  # --- India: AI / GenAI / agents ---
+  - {name: Glean, ats: greenhouse, slug: gleanwork, sponsor: true}
+  - {name: DevRev, ats: greenhouse, slug: devrev, sponsor: false}
+  - {name: Level AI, ats: lever, slug: levelai, sponsor: false}
+  - {name: Gushwork, ats: lever, slug: gushwork, sponsor: false}
+  - {name: 100ms, ats: lever, slug: 100ms, sponsor: false}
+  - {name: Onit, ats: lever, slug: onit, sponsor: false}
+  - {name: Glance, ats: greenhouse, slug: glance, sponsor: false}
+  - {name: InMobi, ats: greenhouse, slug: inmobi, sponsor: false}
+
+  # --- India: SaaS / data / platform ---
+  - {name: Meesho, ats: lever, slug: meesho, sponsor: false}
+  - {name: CommerceIQ, ats: greenhouse, slug: commerceiq, sponsor: false}
+  - {name: Druva, ats: greenhouse, slug: druva, sponsor: false}
+  - {name: Redwood Software, ats: greenhouse, slug: redwoodsoftware, sponsor: false}
+  - {name: Hevo Data, ats: lever, slug: hevodata, sponsor: false}
+  - {name: Acceldata, ats: lever, slug: acceldata, sponsor: false}
+  - {name: Onehouse, ats: lever, slug: Onehouse, sponsor: false}
+  - {name: Revefi, ats: lever, slug: revefi, sponsor: false}
+  - {name: SAFE Security, ats: lever, slug: safe, sponsor: false}
+  - {name: Sprinto, ats: lever, slug: Sprinto, sponsor: false}
+  - {name: Mindtickle, ats: lever, slug: mindtickle, sponsor: false}
+  - {name: ValGenesis, ats: lever, slug: valgenesis, sponsor: false}
+  - {name: Coupa, ats: lever, slug: coupa, sponsor: false}
+  - {name: Pattern, ats: lever, slug: pattern, sponsor: false}
+  - {name: Portcast, ats: lever, slug: portcast, sponsor: false}
+
+  # --- UK / Ireland (Skilled Worker / Critical Skills sponsors) ---
+  - {name: Palantir, ats: lever, slug: palantir, sponsor: true}
+  - {name: Intercom, ats: greenhouse, slug: intercom, sponsor: true}
+  - {name: GoCardless, ats: greenhouse, slug: gocardless, sponsor: true}
+  - {name: Synthesia, ats: ashby, slug: synthesia, sponsor: true}
+  - {name: Perplexity, ats: ashby, slug: perplexity, sponsor: true}
+
+  # --- Remote-first (EU / global) ---
+  - {name: PostHog, ats: ashby, slug: posthog, sponsor: false}
+  - {name: Supabase, ats: ashby, slug: supabase, sponsor: false}
+
+# Checked Dec 2026 and NOT added: Spotify (Lever API returns []), Confluent (Ashby board empty),
+# Groww, PolyAI (EU Greenhouse host job-boards.eu.greenhouse.io, not supported by the fetcher).
+# Not pollable here (own career sites or unsupported ATS, checked Dec 2026): Canva (SmartRecruiters),
+# Airwallex, Mollie, Mistral AI, Deel, Postman, Personio, Bunq. Add their jobs via data/inbox.jsonl.
+  # removed 30 Dec (board API returned 404): PhonePe, Jar, Upstox, Innovaccer, Zuma, Cleo, Wayve

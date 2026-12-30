@@ -1,0 +1,39 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest ruff bandit pip-audit detect-secrets
+      - run: python -m playwright install --with-deps chromium
+      - name: tests (plain pytest, exactly as a fresh clone runs it)
+        run: pytest -q
+      - name: CLI smoke test on the example profile
+        run: |
+          python -m jobpilot doctor || true
+          python -m jobpilot run --dry-run; test $? -le 1
+      - name: company board health (informational)
+        run: python -m jobpilot validate-companies || echo "::warning::some company boards are broken, see list above"
+      - name: lint
+        run: ruff check jobpilot tests
+      - name: static security scan
+        run: bandit -q -r jobpilot
+      - name: dependency audit
+        run: pip-audit -r requirements.txt
+      - name: secret scan
+        run: |
+          detect-secrets scan $(git ls-files) > /tmp/scan.json
+          python -c "import json,sys; r=json.load(open('/tmp/scan.json'))['results']; print(r); sys.exit(1 if r else 0)"
+      - name: personal files must not be tracked
+        run: |
+          for f in profile/master_profile.yaml config.local.yaml data/inbox.jsonl; do
+            if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then echo "$f is tracked!"; exit 1; fi
+          done
