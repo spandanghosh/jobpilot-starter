@@ -36,3 +36,14 @@ def test_planted_details_fail(tmp_path):
     hits = leak_check.scan(tree, leak_check.terms(src))
     assert {h.split(":")[0] for h in hits} >= {"a.md", "b.txt", "c.yaml"}
     assert not any("Initrode" in h or "jane" in h for h in hits)  # the report never prints the term
+
+
+def test_example_placeholders_are_not_personal(tmp_path):
+    src, tree = tmp_path / "src", tmp_path / "tree"
+    (src / "examples" / "me").mkdir(parents=True)
+    (src / "examples" / "me" / "identity.yaml").write_text("identity:\n  email: alex@example.com\n")
+    (src / "me").mkdir()
+    (src / "me" / "identity.yaml").write_text("identity:\n  email: alex@example.com\n")  # fresh copy: = example
+    tree.mkdir()
+    (tree / "x.md").write_text("contact alex@example.com")
+    assert leak_check.scan(tree, leak_check.terms(src)) == []

@@ -73,6 +73,10 @@ def terms(src: Path) -> set[str]:
             c = str(e.get("school") or e.get("institution") or "").split(",")[0].strip()
             if len(c) >= 3:
                 found.add(c.lower())
+    # the shipped placeholders (examples/) are not personal: a fresh copy's me/ starts as them
+    sample = " ".join(p.read_text(encoding="utf-8", errors="ignore") for p in (src / "examples").rglob("*") if p.is_file())
+    sample_l, sample_d = sample.lower(), re.sub(r"\D", "", sample)
+    found = {t for t in found if not (t.lower() in sample_l or (t.isdigit() and t in sample_d))}
     return {t for t in found if len(t) >= 3}
 
 

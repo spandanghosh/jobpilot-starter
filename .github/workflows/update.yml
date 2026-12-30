@@ -1,8 +1,10 @@
 name: jobpilot-update
-# Run by hand to get the latest jobpilot improvements from the public template.
-# It opens a pull request with engine changes only: your me/ folder, data/inbox.jsonl and your
-# settings are never touched. Review the pull request, then merge it.
+# Keeps your copy up to date with the template it was made from. Every Monday (or when you click
+# Run workflow) it opens a pull request with engine changes only: your me/ folder, data/inbox.jsonl
+# and settings are never touched. CI tests the pull request; merge it when it is green.
 on:
+  schedule:
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC
   workflow_dispatch:
     inputs:
       source:
@@ -15,7 +17,8 @@ permissions:
 
 jobs:
   update:
-    if: github.event.repository.private
+    # only in people's private copies, never in the public template itself
+    if: github.event.repository.private && !github.event.repository.is_template
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,25 +33,26 @@ jobs:
           if [ -z "$SOURCE" ]; then
             SOURCE=$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.template_repository.full_name // empty')
           fi
-          if [ -z "$SOURCE" ]; then echo "::error::Not made from a template: run again and type the template's owner/name."; exit 1; fi
-          git config user.name "jobpilot-update"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch --depth 1 "https://github.com/${SOURCE}.git" main:refs/remotes/template/main
-          BR="jobpilot-update-$(date -u +%Y%m%d%H%M)"
-          git checkout -b "$BR"
-          # engine paths only; never me/, data/inbox.jsonl, config.local.yaml or your profiles
-          for p in jobpilot tests packs scripts examples requirements.txt pyproject.toml README.md SETUP.md CLAUDE.md .claude/skills; do
-            git checkout template/main -- "$p" 2>/dev/null || true
-          done
-          # workflow files can't be changed with the built-in token: list them for the user instead
-          CHANGED_WF=$(git diff --name-only HEAD template/main -- .github/workflows || true)
-          if git diff --cached --quiet; then echo "Already up to date."; exit 0; fi
-          git commit -m "jobpilot update from ${SOURCE}"
-          git push -u origin "$BR"
-          BODY="Engine update from ${SOURCE}. Your me/ folder and settings are untouched. CI runs the tests on this pull request; merge when it is green."
-          if [ -n "$CHANGED_WF" ]; then
-            BODY="$BODY
-
-Workflow files also changed upstream and must be copied by hand (GitHub does not let Actions edit workflows): $(echo $CHANGED_WF | tr '\n' ' ')"
+          if [ -z "$SOURCE" ]; then
+            echo "Not made from a template. Run it by hand and type the template's owner/name."
+            exit 0
           fi
-          gh pr create --title "jobpilot update" --body "$BODY" --head "$BR"
+          if [ -n "$(gh pr list --state open --search 'head:jobpilot-update' --json number --jq '.[].number')" ]; then
+            echo "An update pull request is already open: merge or close it first."
+            exit 0
+          fi
+          # engine paths only; never me/, data/inbox.jsonl, config.local.yaml or your profiles
+          BR=$(bash scripts/update_from_template.sh "https://github.com/${SOURCE}.git")
+          if [ "$BR" = "UP_TO_DATE" ]; then
+            echo "Already up to date."
+            exit 0
+          fi
+          git push -q -u origin "$BR"
+          # workflow files can't be changed with the built-in token: list them for the user instead
+          WF=$(git diff --name-only HEAD template/main -- .github/workflows | tr '\n' ' ')
+          printf '%s\n\n' "Engine update from ${SOURCE}. Your me/ folder and settings are untouched." \
+            "CI runs the tests on this pull request; merge it when it is green." > /tmp/body.md
+          if [ -n "$WF" ]; then
+            printf '%s\n' "Also changed upstream, copy by hand (GitHub does not let Actions edit workflows): ${WF}" >> /tmp/body.md
+          fi
+          gh pr create --title "jobpilot update" --body-file /tmp/body.md --head "$BR"

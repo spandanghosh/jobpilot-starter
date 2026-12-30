@@ -170,6 +170,7 @@ class Tracker:
         cur = self.db.execute(
             "UPDATE jobs SET status='new', rca='', note='backlog: requeued (form filler upgraded)' "
             "WHERE status='needs_review' AND attempts < 2 AND note NOT LIKE '%unconfirmed%' "
+            "AND note NOT LIKE '%security code%' "
             "AND note NOT LIKE '%submit%' AND ("
             "note LIKE ? OR note LIKE ? OR note LIKE ? OR note LIKE ? OR note LIKE ? OR note LIKE ? OR note LIKE ?)",
             self._FORM_GAP,

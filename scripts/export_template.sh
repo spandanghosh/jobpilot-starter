@@ -9,6 +9,7 @@ DEST="${1:?usage: export_template.sh <target-dir>}"
 if [ -e "$DEST" ] && [ -n "$(ls -A "$DEST" 2>/dev/null)" ]; then echo "target $DEST is not empty"; exit 1; fi
 mkdir -p "$DEST"
 git -C "$SRC" archive --format=tar HEAD | tar -x -C "$DEST"
+rm -f "$DEST/.github/workflows/publish-template.yml"   # owner-only: publishes this template
 rm -rf "$DEST/me" "$DEST/config.local.yaml" "$DEST/profile/master_profile.yaml" "$DEST/data/inbox.jsonl"
 find "$DEST/data/sponsors" -name '*.csv' -delete 2>/dev/null || true
 python3 "$SRC/scripts/leak_check.py" "$DEST" "$SRC" || { echo "export stopped: fix the leak above"; exit 1; }
