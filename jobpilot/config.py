@@ -119,6 +119,10 @@ def load_config(root: Path = ROOT) -> dict:
     me = _read_yaml(root / "me" / "identity.yaml", required=False)  # browser-editable, in your private repo
     local = _read_yaml(root / "config.local.yaml", required=False)  # from a secret / local file; wins
     cfg = merge(merge(merge(DEFAULTS, base), me), local)
+    # your saved answers add up: the secret's first (it wins on the same question), then the forms'
+    both = [q for layer in (local, me, base) for q in ((layer or {}).get("questions") or []) if isinstance(q, dict)]
+    if both:
+        cfg["questions"] = both
     cfg = normalise_home(cfg, base, me, local)
     cfg["_warnings"] = _validate_config(cfg)
     for k, v in cfg["paths"].items():

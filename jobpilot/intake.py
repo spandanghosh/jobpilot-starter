@@ -807,8 +807,9 @@ def detect_kind(body: str) -> str:
 
 
 OVERRIDE_NOTE = (
-    "Note: this repository also has the JOBPILOT_LOCAL_CONFIG_B64 secret, and its settings win over these forms. "
-    "Anything the secret also sets (answers, auto-submit) keeps the secret's value until you change or delete it."
+    "Note: this repository also has the JOBPILOT_LOCAL_CONFIG_B64 secret. Answers from this form are used "
+    "alongside the secret's; if the secret answers the same question, the secret's answer is used. Other settings "
+    "the secret sets (such as auto-submit) keep the secret's value."
 )
 
 

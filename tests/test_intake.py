@@ -558,3 +558,13 @@ def test_a_job_whose_company_or_title_cannot_be_read_is_refused_in_plain_words(r
 )
 def test_ordinary_questions_with_tricky_words_are_not_treated_as_legal(q):
     assert not intake.is_legal_question(q)
+
+
+def test_form_answers_add_to_answers_from_the_secret(repo):
+    _save(repo, intake.handle("setup", form(**SETUP), repo))
+    q = "What tech stack are you most familiar with?"
+    _save(repo, intake.handle("answer", form(**{"Question (copy it from the email)": q, "Your answer": "Java"}), repo))
+    (repo / "config.local.yaml").write_text("questions:\n  - {match: 'notice', answer: '30 days'}\n")
+    cfg = load_config(repo)
+    matches = [x["match"] for x in cfg["questions"]]
+    assert matches[0] == "notice" and len(matches) == 2  # the secret's first, the form's kept
