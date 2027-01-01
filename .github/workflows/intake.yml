@@ -12,9 +12,8 @@ permissions:
   issues: write     # reply, remove the form text, close
   actions: write    # start a test run after setup
 
-concurrency:
-  group: jobpilot-forms
-  cancel-in-progress: false
+# no queue: GitHub keeps only ONE waiting run per queue and cancels the rest, so forms sent in a row
+# would be lost. Each run instead retries its save on top of the newest files (see below).
 
 jobs:
   public-guard:
@@ -63,32 +62,35 @@ jobs:
           kind=$(python -c "import os; from jobpilot.intake import detect_kind; print(detect_kind(os.environ['FORM_BODY']))")
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           [ -n "$kind" ] || echo "Not a jobpilot form: nothing to do."
-      - name: Read it into me/
+      - name: Read it into me/ and save (only files in me/; retried on top of newer saves)
         id: read
         if: steps.kind.outputs.kind != ''
         env:
           KIND: ${{ steps.kind.outputs.kind }}
         run: |
           pip install -q -r requirements.txt
-          mkdir -p out
-          set +e
-          python -m jobpilot intake --kind "$KIND" --reply out/intake_reply.md
-          code=$?
-          set -e
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-          [ $code -eq 0 ] || [ $code -eq 3 ] || exit 1
-      - name: Save (only files in me/)
-        if: steps.read.outputs.code == '0'
-        run: |
           git config user.name "jobpilot"
           git config user.email "jobpilot@users.noreply.github.com"
-          git add -A -f me/
-          if git status --porcelain | grep -v '^.. me/' | grep -q .; then
-            echo "::error::the form tried to change files outside me/; nothing saved"; exit 1
-          fi
-          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
-          git commit -q -m "me: saved from form #${ISSUE}"
-          git pull -q --rebase && git push -q   # a run may have pushed meanwhile
+          mkdir -p out
+          for attempt in 1 2 3 4 5; do
+            git fetch -q origin main && git reset -q --hard origin/main   # another form may have just saved
+            set +e
+            python -m jobpilot intake --kind "$KIND" --reply out/intake_reply.md
+            code=$?
+            set -e
+            if [ $code -ne 0 ]; then break; fi
+            git add -A -f me/
+            if git status --porcelain | grep -v '^.. me/' | grep -q .; then
+              echo "::error::the form tried to change files outside me/; nothing saved"; exit 1
+            fi
+            if git diff --cached --quiet; then echo "nothing changed"; break; fi
+            git commit -q -m "me: saved from form #${ISSUE}"
+            if git push -q origin HEAD:main; then break; fi
+            echo "another save landed first; trying again on top of it"; sleep $((attempt * 3))
+            [ $attempt -lt 5 ] || { echo "::error::could not save after 5 tries"; exit 1; }
+          done
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ $code -eq 0 ] || [ $code -eq 3 ] || exit 1
       - name: Reply, remove the form text, close
         if: steps.read.outputs.code == '0'
         run: |
