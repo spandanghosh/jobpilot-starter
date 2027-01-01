@@ -421,11 +421,13 @@ def cmd_intake(args) -> int:
     try:
         out = intake.handle(args.kind, body, ROOT)
     except intake.IntakeError as e:
-        reply.write_text(
-            f"Nothing was saved: {e}\n\nTo fix it: open **Issues → New issue**, pick the same form and fill it "
-            "again (your text is still above, so you can copy it). Then close this one.\n",
-            encoding="utf-8",
+        fix = (
+            "\n\nTo fix it: open **Issues → New issue**, pick the same form and fill it again (your text is still "
+            "above, so you can copy it). Then close this one."
+            if getattr(e, "fixable", True)
+            else ""
         )
+        reply.write_text(f"Nothing was saved: {e}{fix}\n", encoding="utf-8")
         print("refused")
         return 3
     for rel, content in out.files.items():

@@ -185,6 +185,12 @@ _PLACE = re.compile(
 class IntakeError(ValueError):
     """Something in the form can't be used; the message is shown to the person in plain words."""
 
+    fixable = True  # False: nothing to correct, so the reply doesn't say "fill it again"
+
+
+class LegalQuestion(IntakeError):
+    fixable = False
+
 
 @dataclass
 class Outcome:
@@ -613,10 +619,10 @@ def handle_answer(form: dict, root: Path) -> Outcome:
             "Please copy the whole question from the email (at least a few words), so the answer is only used for it."
         )
     if is_legal_question(q):
-        raise IntakeError(
-            "That's a legal question (visa, sponsorship, work permission, citizenship, criminal record or "
-            "equal-opportunity). jobpilot never saves answers to these: it answers them by country rules, or "
-            "you answer them yourself on the application form. Nothing was saved."
+        raise LegalQuestion(
+            "that's a legal question (visa, sponsorship, work permission, citizenship, criminal record or "
+            "equal opportunity). jobpilot never saves answers to these: it answers them by country rules, or "
+            "you answer them yourself on the employer's form. There's nothing more to do here; you can close this."
         )
     ident = _identity(root)
     saved = ident.setdefault("questions", [])

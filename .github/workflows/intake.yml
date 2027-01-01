@@ -94,7 +94,7 @@ jobs:
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" -F body=@out/intake_reply.md > /dev/null
           gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" \
-            -f body="(Saved to your private files in me/ and removed from here.)" -f state=closed > /dev/null
+            -f body="(Saved privately and removed from this page.)" -f state=closed > /dev/null
       - name: Explain what to fix (the form stays open so you can copy your text)
         if: steps.read.outputs.code == '3'
         run: gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" -F body=@out/intake_reply.md > /dev/null
@@ -105,4 +105,4 @@ jobs:
         if: failure()
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" \
-            -f body="Sorry, jobpilot couldn't read this form (nothing was saved). Run log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" > /dev/null || true
+            -f body="Something went wrong on jobpilot's side and nothing was saved. Please fill the form once more. If it fails again, send this link to whoever shared jobpilot with you: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" > /dev/null || true
