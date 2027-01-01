@@ -392,3 +392,18 @@ def test_required_boxes_that_share_your_data_or_state_facts_are_never_ticked(pag
 def test_notice_period_ranges_and_how_you_heard():
     assert _ans("Notice Period", "single", ["Immediate", "0-15 days", "16-30 days", "31-60 days"]).value == "16-30 days"
     assert _ans("Please tell us how you heard about this opportunity.", "text").ok
+
+
+def test_pay_questions_are_filled_only_when_the_form_insists():
+    from jobpilot.apply.schema import plan
+    from tests.test_schema_fill import ctx
+
+    c = ctx(market="india", answers={"expected ctc": "30 LPA"})
+    c.user = [{"match": r"^\W*current\W+compensation\W+yearly\W*$", "answer": "21 LPA", "from": "form"}]
+    qs = [
+        Question(key="a", label="Current Compensation (Yearly)", kind="text", required=False),
+        Question(key="b", label="Expected CTC", kind="text", required=False),
+        Question(key="c", label="Current Compensation (Yearly)", kind="text", required=True),
+    ]
+    fills, need, _ = plan(qs, c)
+    assert [q.key for q, _a in fills] == ["c"] and not need

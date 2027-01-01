@@ -210,10 +210,18 @@ def _lever_fill(page, q: Question, a: Answer, cv_path: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------ plan
+_PAY_QUESTION = re.compile(
+    r"salary|compensation|\bctc\b|\bpay\b|pay (range|expectation)|remuneration|\bpackage\b|\blpa\b|stipend|"
+    r"\bwage|earning"
+)
+
+
 def plan(questions: list[Question], ctx: Context) -> tuple[list[tuple[Question, Answer]], list[str], list[str]]:
     """(fills, questions_for_you, not_a_fit_reasons). Optional questions without an answer are left blank."""
     fills, need, nofit = [], [], []
     for q in questions:
+        if not q.required and _PAY_QUESTION.search(norm(q.label)):
+            continue  # pay (current or expected) is shared only where the form insists: optional ones stay empty
         a = answer(q, ctx)
         if a.ok:
             fills.append((q, a))
