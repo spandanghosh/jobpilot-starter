@@ -200,6 +200,7 @@ class Context:
     years: str = ""
     bullets: list = field(default_factory=list)  # [(company, bullet text)] from your CV bank
     auto_ack: bool = False
+    default_yes: bool = False  # you said: yes to every yes/no question nothing else answers
     extra_start_days_abroad: int = 0
     today: _dt.date = field(default_factory=_dt.date.today)
 
@@ -436,7 +437,7 @@ def _story(ctx: Context, label: str) -> str:
     return " ".join(out)
 
 
-def answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rule list reads best
+def _answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rule list reads best
     label = re.sub(r"\s+", " ", q.label or "").strip()
     low = norm(label)
     f = ctx.facts
@@ -716,3 +717,42 @@ def answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rul
     if not q.required:
         return Answer(reason="optional, left blank")
     return Answer(reason=f"no rule for: {label}")
+
+
+# "Do you have 5 years of X?", "Have you worked at X?", "Are you certified in X?" are facts from your CV,
+# never defaulted to yes (that would be untrue); legal questions are never defaulted either
+_FACT_QUESTION = re.compile(
+    r"years?\b|experience (with|in|using|of)|have you (ever )?(worked|been employed|used|built|led|managed|held|"
+    r"completed|earned|obtained|published)|\bdegree|certif|licen[cs]|fluent|proficien|native speaker|"
+    r"currently (employed|working) (at|for)|former employee|previously (worked|applied)|\bgpa\b|\bcgpa\b"
+)
+_YES_NO_SHAPE = re.compile(r"^(are|do|does|would|will|can|could|is|have|has|did|should|may|shall)\b|\?\s*$")
+_DEFAULTABLE = ("only you can answer", "no rule for", "on-site attendance")
+
+
+def answer(q: Question, ctx: Context) -> Answer:
+    a = _answer(q, ctx)
+    if a.ok or a.not_a_fit or not getattr(ctx, "default_yes", False):
+        return a
+    reason = a.reason or ""
+    low = norm(q.label)
+    if not any(reason.lower().startswith(d) or f": {d}" in reason.lower() for d in _DEFAULTABLE):
+        return a
+    from ..intake import is_legal_question
+
+    if is_legal_question(q.label) or _FACT_QUESTION.search(low) or _SALARY.search(low) or _CURRENT_PAY.search(low):
+        return a
+    if q.kind == "bool":
+        return Answer("Yes", "your default: yes")
+    if q.kind in ("single", "multi") and q.choices:
+        c = _yes_no(q.choices, True)
+        if c:
+            return Answer([c] if q.kind == "multi" else c, "your default: yes")
+        return a
+    if (
+        q.kind in ("text", "longtext")
+        and _YES_NO_SHAPE.search(low)
+        and not re.match(r"^(what|how|why|which|when|where|who|describe|tell|explain|list|share)\b", low)
+    ):
+        return Answer("Yes", "your default: yes")
+    return a

@@ -306,6 +306,7 @@ def _relay(monkeypatch, replies):
 
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/jobpilot")
     monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "Owner")
+    monkeypatch.setattr(code_relay, "_awake", lambda now=None: True)  # daytime: the request @mentions you
     posted = []
 
     def gh(method, path, body=None):

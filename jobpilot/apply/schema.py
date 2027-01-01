@@ -626,6 +626,7 @@ def build_context(cfg: dict, bank: dict, job, cv: dict | None, facts: dict) -> C
         notice_days=int(ident.get("notice_period_days") or 30),
         years=str(ident.get("years_experience") or ""),
         auto_ack=bool(ap.get("auto_acknowledge")),
+        default_yes=bool(ap.get("default_yes") or cfg.get("default_yes")),
         extra_start_days_abroad=int(ap.get("extra_start_days_abroad") or 0),
         bullets=tailored,
     )

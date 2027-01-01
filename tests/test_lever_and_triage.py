@@ -407,3 +407,27 @@ def test_pay_questions_are_filled_only_when_the_form_insists():
     ]
     fills, need, _ = plan(qs, c)
     assert [q.key for q, _a in fills] == ["c"] and not need
+
+
+def test_default_yes_covers_willingness_but_never_facts_legal_or_pay():
+    from jobpilot.apply.questions import answer
+    from tests.test_schema_fill import ctx
+
+    c = ctx(market="india")
+    c.default_yes = True
+
+    def ans(label, kind="single", choices=("Yes", "No")):
+        return answer(Question(key="k", label=label, kind=kind, required=True, choices=list(choices)), c)
+
+    assert ans("Are you willing to travel 30%?").value == "Yes"
+    assert ans("This role requires you to be in Delhi. Are you okay with that?", "longtext", ()).value == "Yes"
+    assert ans("Please share my resume with external partners for job seeking purposes.", "bool", ()).value == "Yes"
+    assert ans("Do you have 5+ years of Kubernetes experience?").source != "your default: yes"
+    assert ans("Will you require visa sponsorship?").source == "country rules"
+    assert not ans("What is your current compensation?", "text", ()).ok
+    assert ans("Describe your leadership style", "longtext", ()).source != "your default: yes"
+    c.default_yes = False
+    assert (
+        not ans("Are you willing to travel 30%?").ok
+        or ans("Are you willing to travel 30%?").source != "your default: yes"
+    )

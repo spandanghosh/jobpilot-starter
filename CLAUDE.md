@@ -27,6 +27,7 @@ emails reports via GitHub issues. It runs on GitHub Actions in the user's privat
 - "import my CV" / "update my bank from this CV" -> `.claude/skills/import-cv`
 - "run it now" / "test my profile" -> `.claude/skills/run-search`
 - "how did this week go" -> `.claude/skills/weekly-review`
+- "answer the questions" / "answer everything" -> `.claude/skills/answer-questions`
 
 ## Useful commands
 `python -m jobpilot profiles` (validate profiles) · `python -m jobpilot run --dry-run [--profile NAME]`
