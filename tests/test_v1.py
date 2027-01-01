@@ -299,7 +299,7 @@ def _sel_ctx(sandbox):
     )
 
 
-def _role(i, company="Co", title="AI Engineer"):
+def _role(i, company="Co", title="AI Engineer", source="greenhouse"):
     return Job(
         company=company,
         title=title,
@@ -307,6 +307,7 @@ def _role(i, company="Co", title="AI Engineer"):
         location="Bengaluru, India",
         description=FINTECH,
         ats="greenhouse",
+        source=source,
     )
 
 
@@ -430,3 +431,23 @@ def test_profile_change_rescores_filtered_rows_once(sandbox, tmp_path):
     changed.tracker, changed.profile_hash = ctx.tracker, pipeline.profile_file_hash(prof)
     assert [x.url for x in pipeline.stage_select(changed, [b])] == [b.url]  # edited profile: once more
     assert pipeline.profile_file_hash(tmp_path / "missing.md") is None
+
+
+def test_backlog_job_missing_from_its_loaded_board_is_closed_not_picked(sandbox):
+    ctx = _sel_ctx(sandbox)
+    gone = _role(1, company="Level AI", title="Senior Backend Engineer")
+    other = _role(2, company="Level AI", title="ML Engineer")
+    away = _role(3, company="Quietco", title="Backend Engineer")  # its board didn't load today
+    inbox = _role(4, company="Level AI", title="Data Engineer", source="inbox")  # added by hand: can't judge
+    ctx.tracker.upsert(gone, "new", "backlog: over today's cap")
+    ctx.tracker.upsert(away, "new", "backlog: over today's cap")
+    ctx.tracker.upsert(inbox, "new", "backlog: over today's cap")
+    batch = pipeline.stage_select(ctx, [other])
+    closed = ctx.tracker.db.execute("SELECT id FROM jobs WHERE note LIKE '%posting closed%'").fetchall()
+    assert [r["id"] for r in closed] == [gone.id]
+    assert gone.url not in [j.url for j in batch]
+    assert ctx.tracker.status_of(gone.id) == "filtered"
+    assert (
+        ctx.tracker.status_of(away.id) != "filtered"
+        or "closed" not in (ctx.tracker.db.execute("SELECT note FROM jobs WHERE id=?", (away.id,)).fetchone()["note"])
+    )

@@ -42,7 +42,7 @@ FIELD_MAP = {  # selector fragments per ATS -> identity key
 }
 SUBMIT = {
     "greenhouse": "button:has-text('Submit application'), button:has-text('Submit'), button[type=submit]",
-    "lever": "button#btn-submit, button[type=submit]",
+    "lever": "button#btn-submit, button[type=submit]:has-text('Submit')",
     "ashby": "button:has-text('Submit Application'), button[type=submit]",
 }
 # Bot checks are judged by what is VISIBLE, not by script names in the page source: Greenhouse and
@@ -212,12 +212,13 @@ def _tick_consents(page) -> int:
     """Required acknowledgement/consent boxes only (data processing, privacy, terms, 'information is
     accurate'). Never equal-opportunity, marketing or future-jobs boxes. Opt-in: apply.auto_acknowledge."""
     from .answers import CONSENT, NOT_CONSENT
+    from .questions import _FACT_NOT_ACK
 
     ticked = 0
     for cb in page.query_selector_all("input[type=checkbox]"):
         try:
-            if cb.is_checked():
-                continue
+            if cb.is_checked() or cb.evaluate("e => !!e.closest('li.application-question')"):
+                continue  # boxes inside a Lever question card are answered by the question rules
             text = re.sub(r"\s+", " ", _label_text(page, cb)).lower()
             required = (
                 cb.evaluate(
@@ -225,7 +226,7 @@ def _tick_consents(page) -> int:
                 )
                 or "*" in text
             )
-            if required and CONSENT.search(text) and not NOT_CONSENT.search(text):
+            if required and CONSENT.search(text) and not NOT_CONSENT.search(text) and not _FACT_NOT_ACK.search(text):
                 cb.check()
                 ticked += 1
         except Exception:  # noqa: BLE001
@@ -325,6 +326,47 @@ def _confirmed(page, before_url: str, before_phrases: list[str]) -> tuple[bool, 
     return False, "submitted but no confirmation seen, check screenshot"
 
 
+def find_submit(page, ats: str):
+    """The first VISIBLE submit button. Lever pages carry a hidden duplicate first in page order, and
+    clicking that one waits 30 s and fails (Onehouse)."""
+    buttons = []
+    for sel in SUBMIT[ats].split(", "):  # in priority order: the form's own button before generic ones
+        try:
+            buttons += [b for b in page.query_selector_all(sel) if b not in buttons]
+        except Exception as e:  # noqa: BLE001
+            log.debug("submit selector %s failed: %s", sel, e)
+    for b in buttons:
+        try:
+            if b.is_visible() and b.is_enabled():
+                return b
+        except Exception as e:  # noqa: BLE001 - detached while we looked
+            log.debug("submit candidate gone: %s", e)
+    for b in buttons:  # below the fold: scroll, then look again
+        try:
+            b.scroll_into_view_if_needed(timeout=3000)
+            if b.is_visible() and b.is_enabled():
+                return b
+        except Exception as e:  # noqa: BLE001
+            log.debug("submit candidate not scrollable: %s", e)
+    return None
+
+
+def click_submit(btn) -> tuple[bool, str]:
+    """(clicked, problem). A trial click first checks the button can be pressed WITHOUT pressing it, so
+    "not clickable" really means nothing was sent. The real click then doesn't wait for the page to
+    navigate: a slow upload after a real click must never look like "never clicked"."""
+    try:
+        btn.scroll_into_view_if_needed(timeout=5000)
+        btn.click(trial=True, timeout=10000)
+    except Exception as e:  # noqa: BLE001
+        return False, f"submit button not clickable (hidden or covered): {type(e).__name__}"
+    try:
+        btn.click(no_wait_after=True, timeout=10000)
+    except Exception as e:  # noqa: BLE001 - it may have gone through: treat as pressed
+        return True, f"submitted? the click raised {type(e).__name__}: check your inbox before applying again"
+    return True, ""
+
+
 def _open_form(page, job) -> None:
     url = job.url
     if job.ats == "lever" and not url.rstrip("/").endswith("/apply"):
@@ -418,12 +460,14 @@ def apply_job(job, cv_path: str, cfg: dict, browser, keep_open: bool = False) ->
     shots.mkdir(parents=True, exist_ok=True)
     shot = str(shots / f"{job.id}.png")
     ident, answers = cfg["identity"], cfg["answers"]
-    if cfg.get("_ctx") is not None and job.ats in ("greenhouse", "ashby"):
+    if cfg.get("_ctx") is not None and job.ats in ("greenhouse", "ashby", "lever"):
         from .schema import apply_with_schema
 
         try:
             res = apply_with_schema(job, cv_path, cfg, browser, cfg["_ctx"], shot)
         except Exception as e:  # noqa: BLE001 - raised before any Submit click (clicks are caught inside)
+            if getattr(job, "_submit_pressed", False):  # guard: never report a pressed Submit as "before submit"
+                return Result("needs_review", f"submitted? error after Submit: {type(e).__name__}", shot, clicked=True)
             log.info("schema apply failed for %s before submit: %s", job.company, e)
             return Result("needs_review", f"form fill error before submit: {type(e).__name__}: {str(e)[:100]}", shot)
         if res is not None:
@@ -437,6 +481,9 @@ def apply_job(job, cv_path: str, cfg: dict, browser, keep_open: bool = False) ->
             page.screenshot(path=shot, full_page=True)
             return Result("needs_review", "captcha challenge shown: " + ", ".join(ch["interactive"]), shot)
         found = _fill_identity(page, job, ident, cv_path)
+        if not found:
+            page.screenshot(path=shot, full_page=True)
+            return Result("needs_review", f"no application form on the page ({page.url[:90]})", shot)
         home = home_token(cfg)
         missing = _fill_custom_questions(
             page, answers, job.market or home, home, cfg.get("_facts"), bool(cfg["apply"].get("auto_acknowledge"))
@@ -455,22 +502,36 @@ def apply_job(job, cv_path: str, cfg: dict, browser, keep_open: bool = False) ->
             return Result("needs_review", "unanswered required: " + " | ".join(missing[:4]), shot)
         if not cfg["apply"]["auto_submit"]:
             return Result("needs_review", "filled, waiting for your submit (auto_submit off)", shot)
-        btn = page.query_selector(SUBMIT[job.ats])
+        btn = find_submit(page, job.ats)
         if btn is None:
             return Result("needs_review", "submit button not found", shot)
         before_url = page.url
         before_phrases = page.evaluate(_CONFIRM_JS, list(CONFIRM_PHRASES))
-        btn.click()
+        job._submit_pressed = True  # noqa: SLF001 - read by the pipeline's browser-restart path
+        clicked, problem = click_submit(btn)
+        if not clicked:
+            job._submit_pressed = False  # noqa: SLF001 - the trial click showed nothing was sent
+            return Result("needs_review", problem, shot)
         trace.event(job, "submit", "clicked")
-        ok, why = _confirmed(page, before_url, before_phrases)
-        page.screenshot(path=shot, full_page=True)
-        if not ok:
-            after = challenge(page)
-            if after.get("interactive"):
-                return Result(
-                    "needs_review", "captcha challenge shown after submit: " + ", ".join(after["interactive"]), shot
-                )
-        return Result("applied" if ok else "needs_review", why, shot)
+        if problem:
+            return Result("needs_review", problem, shot, clicked=True)
+        try:  # from here on the job is never retried automatically (no double submit)
+            ok, why = _confirmed(page, before_url, before_phrases)
+            page.screenshot(path=shot, full_page=True)
+            if not ok:
+                after = challenge(page)
+                if after.get("interactive"):
+                    return Result(
+                        "needs_review",
+                        "submitted? captcha challenge shown after submit: " + ", ".join(after["interactive"]),
+                        shot,
+                        clicked=True,
+                    )
+        except Exception as e:  # noqa: BLE001 - the page navigates away after a successful submit
+            return Result(
+                "needs_review", f"submitted, confirmation unreadable ({type(e).__name__})", shot, clicked=True
+            )
+        return Result("applied" if ok else "needs_review", why, shot, clicked=True)
     except Exception as e:  # noqa: BLE001
         try:
             page.screenshot(path=shot, full_page=True)
@@ -479,7 +540,10 @@ def apply_job(job, cv_path: str, cfg: dict, browser, keep_open: bool = False) ->
         return Result("failed", f"{type(e).__name__}: {str(e)[:120]}", shot)
     finally:
         if not keep_open:
-            page.close()
+            try:
+                page.close()
+            except Exception as e:  # noqa: BLE001 - a dead browser must not hide a Submit that happened
+                log.debug("page close failed: %s", e)
 
 
 def probe_job(job, cfg: dict, browser) -> dict:

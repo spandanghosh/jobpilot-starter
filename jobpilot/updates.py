@@ -162,7 +162,10 @@ def status_update(tracker, slot: str, cfg: dict, now: datetime | None = None) ->
         expected -= timedelta(days=1)
         runs += [r for r in tracker.runs_on((expected - timedelta(hours=6)).date().isoformat()) if r["mode"] == "run"]
     happened = [
-        r for r in runs if datetime.fromisoformat(r["started"]).astimezone(IST) >= expected - timedelta(minutes=10)
+        r
+        for r in runs
+        if datetime.fromisoformat(r["started"]).astimezone(IST)
+        >= expected - timedelta(minutes=45)  # on-time runs start ~15 min early
     ]
     alert = not happened
     applied_today = tracker.applied_today()

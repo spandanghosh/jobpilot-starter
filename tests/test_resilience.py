@@ -431,3 +431,26 @@ def test_form_gap_stops_are_requeued_once(tmp_path):
     t2 = Tracker(str(db))
     st = dict(t2.db.execute("SELECT id, status FROM jobs").fetchall())
     assert st == {"a": "new", "b": "needs_review"}
+
+
+def test_e2e_browser_crash_after_submit_is_never_applied_again(sandbox, monkeypatch):
+    from jobpilot import apply as apply_mod
+
+    calls = {"n": 0}
+
+    def dies_after_submit(job, cv, cfg, browser, keep_open=False):
+        calls["n"] += 1
+        job._submit_pressed = True  # Submit went out, then the driver died
+        raise RuntimeError("Connection closed while reading from the driver")
+
+    monkeypatch.setattr(apply_mod, "apply_job", dies_after_submit)
+    ctx = _ctx(sandbox, browser_factory=lambda: type("B", (), {"close": lambda self: None})())
+    ctx.cfg["apply"]["auto_submit"] = True
+    j = Job(company="Co", title="AI Engineer", url="https://boards.greenhouse.io/co/jobs/1", ats="greenhouse")
+    j.tier = "A"
+    ctx.tracker.upsert(j, "queued")
+    pipeline.stage_apply(ctx, [(j, {"path": "cv.pdf"})])
+    row = ctx.tracker.db.execute("SELECT status, note FROM jobs WHERE id=?", (j.id,)).fetchone()
+    assert calls["n"] == 1  # not re-run after the restart
+    assert row["status"] == "needs_review" and "submitted" in row["note"]
+    assert ctx.tracker.rows("backlog") == []

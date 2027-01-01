@@ -121,6 +121,12 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
     fresh: list[Job] = []
     rescore = _rescore_due(ctx)
     rescored = 0
+    # your own answers live under `questions:` (and older setups under `answers:`)
+    answers = json.dumps([cfg.get("answers") or {}, cfg.get("questions") or []], sort_keys=True, default=str)
+    requeued = tr.requeue_on_answers_change(hashlib.sha256(answers.encode()).hexdigest()[:16])
+    if requeued:
+        st.notes.append(f"your answers changed: {requeued} job(s) held for an answer get another try")
+    funnel = {"handled before": 0, "rejected before": 0, "filters": 0, "score too low": 0, "duplicate role": 0}
     for j in jobs:
         try:
             if j.id in seen:
@@ -129,9 +135,11 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
             prev, owner = tr.status_and_owner(j.id)
             mine = owner in ("", ctx.profile_name)
             if prev in CLAIMED:  # handled before, by this or another profile
+                funnel["handled before"] += 1
                 st.skipped += 1
                 continue
             if prev == "filtered" and mine and not rescore:  # this profile already said no: final until
+                funnel["rejected before"] += 1
                 st.skipped += 1  # the profile file changes (then re-scored once), or another profile
                 continue
             seen.add(j.id)
@@ -143,12 +151,14 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
             if not keep:
                 if record:
                     tr.upsert(j, "filtered", why)
+                funnel["filters"] += 1
                 st.skipped += 1
                 continue
             score(j, ctx.profile, cfg, ctx.pack)
             if j.score < cfg["targeting"]["min_score"]:
                 if record:
                     tr.upsert(j, "filtered", f"score {j.score} < {cfg['targeting']['min_score']}")
+                funnel["score too low"] += 1
                 st.skipped += 1
                 continue
             assign_tier(j)
@@ -156,6 +166,7 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
             if role in seen_roles or tr.role_seen(j.company, j.title):
                 if record:
                     tr.upsert(j, "filtered", "duplicate role (same company and title)")
+                funnel["duplicate role"] += 1
                 st.skipped += 1
                 continue
             seen_roles.add(role)
@@ -163,12 +174,20 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
         except Exception as e:  # noqa: BLE001
             st.error(f"{j.company}: {j.title}", e)
     # backlog not present in today's fetch: re-evaluate with the current rules
+    fetched_ids = {j.id for j in jobs}
+    # boards that loaded today (a board that failed adds nothing here). Only jobs that came from one of
+    # these boards can be judged closed: an inbox or LinkedIn job at the same company can't.
+    loaded_boards = {(j.company, j.source) for j in jobs if j.source in ("greenhouse", "lever", "ashby")}
     for r in tr.rows("backlog"):
-        if r["id"] in seen:
+        if r["id"] in seen or r["id"] in fetched_ids:
             continue
         j = job_from_row(r)
         owner = (r["profile"] if "profile" in r.keys() else "") or ""
         mine = owner in ("", ctx.profile_name)  # only the owning profile may drop a backlog job
+        if mine and j.source == j.ats and (j.company, j.source) in loaded_boards:
+            tr.upsert(j, "filtered", "posting closed (no longer on the company's job board)")
+            funnel["closed"] = funnel.get("closed", 0) + 1
+            continue
         if not j.description and not mine:
             continue
         if not j.description:
@@ -214,7 +233,7 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
         cap = stated.get(j.company.lower())
         if cap and tr.company_applied_since(j.company, cap[1]) + n >= cap[0] - 1:  # keep one for you
             continue
-        if tr.challenged_since(j.company, 14):
+        if tr.challenged_since(j.company, 14) or tr.form_broken_since(j.company, 14):
             continue
         by_company[j.company] = n + 1
         spread.append(j)
@@ -229,6 +248,11 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
         tr.upsert(j, "new", f"backlog: company limit ({limit} per 30 days, 2 per run)")
     st.ok = len(batch)
     st.notes.append(f"{len(fresh)} matches, {len(batch)} this run, {remaining} left in today's cap")
+    st.notes.append(
+        f"of {len(jobs)} fetched: "
+        + ", ".join(f"{v} {k}" for k, v in funnel.items() if v)
+        + f", {len(held)} held by company limits"
+    )
     for j in batch:
         st.notes.append(f"picked: {j.score:>5} {j.tier} | {j.company} | {j.title} | {j.market or j.location}")
         trace.event(
@@ -283,9 +307,9 @@ def stage_tailor(ctx: Ctx, batch: list[Job]) -> list[tuple[Job, dict]]:
     return results
 
 
-def _outcome(ctx: Ctx, j: Job, status: str, note: str, stage: str = "") -> None:
+def _outcome(ctx: Ctx, j: Job, status: str, note: str, stage: str = "", clicked: bool = False) -> None:
     """Record the job's outcome in the tracker (full note) and the trace (first line of an error)."""
-    ctx.tracker.record_outcome(j.id, status, note)
+    ctx.tracker.record_outcome(j.id, status, note, clicked=clicked)
     shown = trace.short_error(note) if status == "failed" else note
     trace.event(j, "outcome", status, shown, **({"stage": stage} if stage else {}))
 
@@ -341,6 +365,17 @@ def stage_apply(ctx: Ctx, cvs: list[tuple[Job, dict]]) -> None:
                 try:
                     res = apply_job(j, cv["path"], job_cfg, session.browser)
                 except Exception as e:  # noqa: BLE001  browser died: relaunch once and retry this job
+                    if getattr(j, "_submit_pressed", False):  # Submit was pressed: never a second time
+                        _outcome(
+                            ctx,
+                            j,
+                            "needs_review",
+                            f"submitted? browser died after Submit: {trace.short_error(e)}",
+                            "apply",
+                            clicked=True,
+                        )
+                        session.restart()
+                        continue
                     st.notes.append(f"browser restarted after {type(e).__name__}")
                     trace.event(j, "browser", "restarted", trace.short_error(e))
                     if not session.restart():
@@ -348,7 +383,7 @@ def stage_apply(ctx: Ctx, cvs: list[tuple[Job, dict]]) -> None:
                         _outcome(ctx, j, "needs_review", f"browser crashed: {trace.short_error(e)}", "apply")
                         continue
                     res = apply_job(j, cv["path"], job_cfg, session.browser)
-            _outcome(ctx, j, res.status, res.note, "apply")
+            _outcome(ctx, j, res.status, res.note, "apply", clicked=getattr(res, "clicked", False))
             if res.status == "applied":
                 st.ok += 1
                 _publish_cv_now(ctx, j, cv)

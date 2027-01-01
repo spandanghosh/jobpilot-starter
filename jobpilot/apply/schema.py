@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import logging
+import dataclasses
 import re
 from collections import Counter
 from pathlib import Path
@@ -97,6 +98,115 @@ def ashby_schema(bodies: list[dict]) -> list[Question]:
         if out:
             return out
     return []
+
+
+LEVER_CARDS_JS = r"""
+() => {  // Lever's custom question cards, read from the page (employer markup only)
+  const clean = (t) => (t || '').replace(/[\u2731*]/g, ' ').replace(/\s+/g, ' ').trim();
+  const out = [];
+  for (const li of document.querySelectorAll('li.application-question')) {
+    const inputs = [...li.querySelectorAll('[name^="cards["]')].filter((e) => !/baseTemplate/.test(e.name));
+    if (!inputs.length) continue;
+    const el = inputs[0];
+    const label = clean((li.querySelector('.application-label .text') || li.querySelector('.application-label') || {}).innerText);
+    const required = !!li.querySelector('.required, .required-field') || inputs.some((e) => e.required);
+    let kind = 'text';
+    if (el.tagName === 'TEXTAREA') kind = 'longtext';
+    else if (el.tagName === 'SELECT') kind = 'single';
+    else if (el.type === 'radio') kind = 'single';
+    else if (el.type === 'checkbox') kind = inputs.length > 1 ? 'multi' : 'bool';
+    const choices = el.tagName === 'SELECT'
+      ? [...el.options].map((o) => clean(o.text)).filter((t) => t && !/^select/i.test(t))
+      : (kind === 'single' || kind === 'multi') ? inputs.map((e) => clean(e.value)) : [];
+    out.push({ key: el.name, label, kind, required, choices });
+  }
+  const loc = document.querySelector('input[name="location"]');
+  if (loc && (loc.required || loc.closest('.required-field')))
+    out.push({ key: 'location', label: 'Current location', kind: 'location', required: true, choices: [] });
+  return out;
+}
+"""
+LEVER_NO_FORM = re.compile(r"couldn.t find anything here|posting .{0,40}(closed|removed)|404", re.I)
+
+
+_COOKIE_JS = r"""
+() => {  // decline non-essential cookies on a visible consent banner; returns what was clicked
+  const words = /^(deny|reject|reject all|decline|necessary only|only necessary|refuse)$/i;
+  for (const b of document.querySelectorAll('button, a[role=button]')) {
+    const r = b.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && words.test((b.innerText || '').trim()) && !b.closest('li.application-question')) {
+      b.click(); return (b.innerText || '').trim();
+    }
+  }
+  return '';
+}
+"""
+
+
+def dismiss_cookies(page) -> str:
+    """Decline a cookie banner so it can't cover the form's Submit button (privacy-first choice)."""
+    try:
+        clicked = page.evaluate(_COOKIE_JS) or ""
+        if clicked:  # Lever's banner is a tiny form of its own: let a reload settle before reading the page
+            page.wait_for_timeout(500)
+            page.wait_for_load_state("domcontentloaded", timeout=10000)
+        return clicked
+    except Exception as e:  # noqa: BLE001
+        log.debug("cookie banner: %s", e)
+        return ""
+
+
+def lever_schema(page) -> list[Question]:
+    rows = page.evaluate(LEVER_CARDS_JS) or []
+    return [
+        Question(key=r["key"], label=r["label"], kind=r["kind"], required=r["required"], choices=r["choices"])
+        for r in rows
+    ]
+
+
+def _lever_fill(page, q: Question, a: Answer, cv_path: str) -> bool:
+    key = q.key.replace('"', '\\"')
+    if q.kind == "location":
+        el = page.query_selector('input[name="location"]')
+        if el is None:
+            return False
+        city = str(a.value).split(",")[0].strip()
+        el.fill(city)
+        page.wait_for_timeout(1500)
+        for opt in page.query_selector_all(
+            "[class*=dropdown-results] div, [class*=dropdown-location] div, [role=option]"
+        ):
+            try:
+                if opt.is_visible() and norm(opt.inner_text()).startswith(norm(city)):
+                    opt.click(timeout=3000)
+                    break
+            except Exception as e:  # noqa: BLE001
+                log.debug("location option not clickable: %s", e)
+        chosen = page.query_selector('input[name="selectedLocation"], #selected-location')
+        if chosen is not None:  # Lever keeps the picked place in a hidden field: empty means nothing chosen
+            return bool((chosen.input_value() or "").strip())
+        return bool(el.input_value())
+    els = page.query_selector_all(f'[name="{key}"]')
+    if not els:
+        return False
+    el = els[0]
+    if q.kind in ("text", "longtext"):
+        el.fill(str(a.value))
+        return True
+    if el.evaluate("e => e.tagName") == "SELECT":
+        el.select_option(label=str(a.value), timeout=3000)
+        return True
+    wanted = a.value if isinstance(a.value, list) else [a.value]
+    if q.kind == "bool":
+        if str(a.value).lower() in ("yes", "true", "1") and not el.is_checked():
+            el.check()
+        return True
+    hit = 0
+    for e in els:
+        if norm(e.get_attribute("value") or "") in {norm(str(w)) for w in wanted}:
+            e.check()
+            hit += 1
+    return hit > 0
 
 
 # ------------------------------------------------------------------------------------------ plan
@@ -428,7 +538,7 @@ def fill_leftover_selects(page, ctx: Context, done: set) -> list[str]:
 def fill_all(page, ats: str, fills: list[tuple[Question, Answer]], cv_path: str) -> list[str]:
     """Fill every planned answer; return the labels that could not be set on the page."""
     failed = []
-    filler = _gh_fill if ats == "greenhouse" else _ashby_fill
+    filler = {"greenhouse": _gh_fill, "lever": _lever_fill}.get(ats, _ashby_fill)
     order = sorted(fills, key=lambda qa: 0 if qa[1].value == "__CV__" else 1)  # Ashby autofills from the CV
     for q, a in order:
         try:
@@ -557,10 +667,11 @@ def _trace_form(job, questions: list[Question], fills, need: list[str], nofit: l
 
 def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot: str):
     """Returns a Result, or None when no schema could be read (the caller falls back to label matching)."""
-    from . import _CONFIRM_JS, CONFIRM_PHRASES, SUBMIT, Result, _confirmed, _open_form, challenge
+    from . import _CONFIRM_JS, CONFIRM_PHRASES, Result, _confirmed, _open_form, challenge, click_submit, find_submit
     from .answers import UNFILLED_REQUIRED_JS
 
     questions: list[Question] = []
+    form_job = job
     if job.ats == "greenhouse":
         ref = greenhouse_ref(job.url, company_slugs().get(job.company))
         if not ref:
@@ -570,7 +681,9 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
         except Exception as e:  # noqa: BLE001
             log.info("greenhouse questions API failed for %s: %s", job.company, e)
             return None
-        job.url = f"https://job-boards.greenhouse.io/{ref[0]}/jobs/{ref[1]}"  # the hosted form, same employer
+        # the hosted form, same employer. A copy: the job's id comes from its URL, and the outcome must be
+        # stored under the original id (changing it in place left the real row "queued" forever)
+        form_job = dataclasses.replace(job, url=f"https://job-boards.greenhouse.io/{ref[0]}/jobs/{ref[1]}")
     page = browser.new_page()
 
     responses: list = []
@@ -589,7 +702,7 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
         return out
 
     try:
-        _open_form(page, job)
+        _open_form(page, form_job)
         if job.ats == "ashby":
             for _ in range(16):
                 questions = ashby_schema(parsed())
@@ -601,7 +714,15 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
             slug, jid = ref
             page.goto(f"https://job-boards.greenhouse.io/embed/job_app?for={slug}&token={jid}", timeout=45000)
             page.wait_for_selector('[id="first_name"]', timeout=15000)
-        if not questions:
+        if job.ats == "lever":
+            if not page.query_selector('input[name="email"]'):
+                body = (page.title() or "") + " " + (page.evaluate("() => document.body.innerText.slice(0, 400)") or "")
+                why = "posting closed" if LEVER_NO_FORM.search(body) else "hosted elsewhere or not loaded"
+                page.screenshot(path=shot, full_page=True)
+                return Result("needs_review", f"no application form on the page ({why})", shot)
+            dismiss_cookies(page)
+            questions = lever_schema(page)  # may be empty: the contact fields are then the whole form
+        if not questions and job.ats != "lever":
             return None
         ch = challenge(page)
         if ch.get("interactive") and cfg["apply"]["stop_on_captcha"]:
@@ -613,6 +734,16 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
             return Result("skipped", "not a fit: " + " | ".join(nofit[:3]))
         if need:
             return Result("needs_review", "needs your answer: " + " | ".join(need[:6]))
+        if job.ats == "lever":  # contact details and CV only once the bot knows it will apply
+            from . import _fill_identity, _tick_consents
+
+            facts = ctx.facts or {}
+            ident = dict(cfg["identity"])
+            ident.setdefault("current_company", facts.get("current_employer", ""))
+            ident.setdefault("linkedin", facts.get("linkedin", ""))
+            _fill_identity(page, job, ident, cv_path)
+            if ctx.auto_ack:
+                _tick_consents(page)
         failed = fill_all(page, job.ats, fills, cv_path)
         extra = []
         if job.ats == "greenhouse":
@@ -642,6 +773,7 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
             log.info("could not save answers for %s: %s", job.id, e)
         page.wait_for_timeout(500)
         done = {norm(q.label)[:40] for q, a in fills} | {norm(x.split(" = ")[0])[:40] for x in extra}
+        done.discard("")  # an unlabelled question must not hide every empty required field
         left = [
             m
             for m in (page.evaluate(UNFILLED_REQUIRED_JS) or [])
@@ -656,12 +788,20 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
             return Result("needs_review", "form fill incomplete: " + " | ".join((failed + left)[:5]), shot)
         if not cfg["apply"]["auto_submit"] or not cv_path:
             return Result("needs_review", f"filled, not submitted | answers: {answer_log(fills)}"[:900], shot)
-        btn = page.query_selector(SUBMIT[job.ats])
+        btn = find_submit(page, job.ats)
         if btn is None:
             return Result("needs_review", "submit button not found", shot)
         before_url = page.url
         before = page.evaluate(_CONFIRM_JS, list(CONFIRM_PHRASES))
-        btn.click()  # from here on the job is never retried automatically (no double submit)
+        job._submit_pressed = True  # noqa: SLF001 - read by the pipeline's browser-restart path
+        clicked, problem = click_submit(btn)
+        if not clicked:
+            job._submit_pressed = False  # noqa: SLF001 - the trial click showed nothing was sent
+            return Result("needs_review", problem, shot)
+        if problem:
+            trace.event(job, "submit", "clicked")
+            return Result("needs_review", problem, shot, clicked=True)
+        # from here on the job is never retried automatically (no double submit)
         trace.event(job, "submit", "clicked")
         try:
             ok, why = _confirmed(page, before_url, before)
@@ -684,11 +824,14 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
                             trace.event(job, "code", "not entered", "no code field found")
                         return Result("needs_review", "security code emailed; not received in time", shot, clicked=True)
                     trace.event(job, "code", "entered")
-                    again = page.query_selector(SUBMIT[job.ats])
+                    again = find_submit(page, job.ats)
                     if again is None:
                         return Result("needs_review", "security code entered; no resubmit button", shot, clicked=True)
                     before_url, before = page.url, page.evaluate(_CONFIRM_JS, list(CONFIRM_PHRASES))
-                    again.click()
+                    if click_submit(again) != (True, ""):
+                        return Result(
+                            "needs_review", "submitted? security code entered; resubmit unclear", shot, clicked=True
+                        )
                     ok, why = _confirmed(page, before_url, before)
                     page.screenshot(path=shot, full_page=True)
                     log.info("after code %s: %s", job.company, after_submit_report(page))
@@ -702,4 +845,7 @@ def apply_with_schema(job, cv_path: str, cfg: dict, browser, ctx: Context, shot:
         note = f"{why} | answers: {answer_log(fills)}"[:900]
         return Result("applied" if ok else "needs_review", ("" if ok else "submitted? ") + note, shot, clicked=True)
     finally:
-        page.close()
+        try:
+            page.close()
+        except Exception as e:  # noqa: BLE001 - a dead browser must not hide a Submit that happened
+            log.debug("page close failed: %s", e)

@@ -14,6 +14,7 @@ Exit codes: 0 ok, 1 completed with contained errors, 2 fatal (config / nothing c
 from __future__ import annotations
 
 import argparse
+import os
 import logging
 import re
 import sys
@@ -109,6 +110,23 @@ def _write_trace_summary(ctx: Ctx) -> None:
         log.error("could not write the run trace summary: %s", e)
 
 
+_LEVER_DUMP_JS = r"""
+() => {  // employer form markup only: nothing about the candidate is on the page at this point
+  const clip = (h, n) => h.replace(/<svg[\s\S]*?<\/svg>/g, '<svg/>').replace(/\s+/g, ' ').slice(0, n);
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  return {
+    url: location.href, title: document.title, forms: document.querySelectorAll('form').length,
+    cards: [...document.querySelectorAll('.application-question, [class*=custom-question], li.application-question')]
+      .filter((e) => e.querySelector('[name^="cards["]')).slice(0, 4).map((e) => clip(e.outerHTML, 1500)),
+    templates: [...document.querySelectorAll('input[name$="[baseTemplate]"]')].slice(0, 2).map((e) => (e.value || '').slice(0, 1500)),
+    buttons: [...document.querySelectorAll('button, input[type=submit]')].map((b) =>
+      `${b.tagName} id=${b.id} type=${b.type} visible=${vis(b)} text=${(b.innerText || b.value || '').trim().slice(0, 40)}`).slice(0, 8),
+    body: document.querySelectorAll('input[name=email]').length ? '' : clip(document.body.innerText || '', 400),
+  };
+}
+"""
+
+
 def cmd_inspect(args) -> int:
     """Print what each application form really asks (labels, types, required, choices). No typing, no upload."""
     import json as _json
@@ -125,10 +143,15 @@ def cmd_inspect(args) -> int:
     for f in Path("data").glob("*_companies.yaml"):
         for c in (_yaml.safe_load(f.read_text()) or {}).get("companies", []) or []:
             slugs[c.get("name")] = c.get("slug")
-    rows = tr.db.execute(
+    only = [c.strip().lower() for c in (args.company or os.environ.get("INSPECT_COMPANY", "")).split(",") if c.strip()]
+    q_all = "SELECT * FROM jobs WHERE ats IN ('greenhouse','lever','ashby') ORDER BY updated DESC"
+    q_open = (
         "SELECT * FROM jobs WHERE status IN ('needs_review','new','queued') "
         "AND ats IN ('greenhouse','lever','ashby') ORDER BY updated DESC"
-    ).fetchall()
+    )
+    rows = tr.db.execute(q_all if only else q_open).fetchall()
+    if only:
+        rows = [r for r in rows if r["company"].lower() in only]
     per_company: dict = {}
     picked = []
     for r in rows:  # spread across companies: each one's form is mostly the same template
@@ -156,6 +179,8 @@ def cmd_inspect(args) -> int:
                     j.url = entry["hosted_url"]
                 _open_form(page, j)
                 fields = page_fields(page)
+                if j.ats == "lever":
+                    entry["lever"] = page.evaluate(_LEVER_DUMP_JS)
                 for f in fields:
                     if f["role"] == "combobox" and f["required"] and f["id"]:
                         f["choices"] = open_combobox_choices(page, f["id"])
@@ -214,6 +239,17 @@ def cmd_inspect(args) -> int:
             for q in entry.get("ashby_fields", []):
                 if q.get("markup"):
                     print(f"  MARKUP {q['type']}: {q['markup']}")
+            lv = entry.get("lever") or {}
+            if lv:
+                print(f"  LEVER final_url={lv.get('url')} title={lv.get('title')!r} forms={lv.get('forms')}")
+                for c in lv.get("cards", []):
+                    print("  LEVER_CARD " + c)
+                for t in lv.get("templates", []):
+                    print("  LEVER_TEMPLATE " + t)
+                for b in lv.get("buttons", []):
+                    print("  LEVER_BUTTON " + b)
+                if lv.get("body"):
+                    print("  LEVER_BODY " + lv["body"])
             if entry.get("gh_open_select"):
                 print("  GH_OPEN_SELECT: " + re.sub(r"\\s+", " ", entry["gh_open_select"]))
             for q in entry.get("ashby_fields", []):
@@ -248,9 +284,12 @@ def cmd_rehearse(args) -> int:
     tr = Tracker(cfg["paths"]["db"])
     bank = load_profile()
     rows = tr.db.execute(
-        "SELECT * FROM jobs WHERE status IN ('needs_review','new','queued') AND ats IN ('greenhouse','ashby') "
+        "SELECT * FROM jobs WHERE status IN ('needs_review','new','queued') AND ats IN ('greenhouse','ashby','lever') "
         "ORDER BY score DESC"
     ).fetchall()
+    only = [c.strip().lower() for c in os.environ.get("INSPECT_COMPANY", "").split(",") if c.strip()]
+    if only:
+        rows = [r for r in rows if r["company"].lower() in only]
     per: dict = {}
     picked = []
     for r in rows:
@@ -545,6 +584,7 @@ def build_parser() -> argparse.ArgumentParser:
     rh.add_argument("--limit", type=int, default=16)
     ins = sub.add_parser("inspect")
     ins.add_argument("--limit", type=int, default=20)
+    ins.add_argument("--company", default="", help="comma-separated company names, any status")
     pr = sub.add_parser("probe")
     pr.add_argument("--limit", type=int, default=15)
     sub.add_parser("profiles")

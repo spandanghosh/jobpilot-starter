@@ -18,6 +18,9 @@ on:
       slot:
         description: "morning | evening | manual (set by the on-time scheduler so reports label the run right)"
         default: manual
+      company:
+        description: "inspect / rehearse only: comma-separated company names"
+        default: ""
 
 env:
   JOBPILOT_TZ: Asia/Kolkata   # your time zone (IANA name). The crons above are UTC; "set me up" adjusts both.
@@ -32,10 +35,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  ready:
+    # A copy that isn't set up yet (no me/ folder and no secrets), or the template itself, skips its
+    # scheduled runs quietly instead of failing twice a day. Runs started by hand still go ahead, so
+    # they show the "run jobpilot-setup first" message.
+    if: ${{ github.event.repository.private && !github.event.repository.is_template }}
+    runs-on: ubuntu-latest
+    outputs:
+      ok: ${{ steps.check.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            me
+            profile
+            config.local.yaml
+          sparse-checkout-cone-mode: true
+      - id: check
+        env:
+          HAS_PROFILE: ${{ secrets.JOBPILOT_PROFILE_B64 != '' }}
+          HAS_LOCAL: ${{ secrets.JOBPILOT_LOCAL_CONFIG_B64 != '' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # same rule as the "Personal files" step: a CV bank AND an identity, from a secret or a file
+          bank=false; ident=false
+          if [ "$HAS_PROFILE" = "true" ] || [ -f me/bank.yaml ] || [ -f profile/master_profile.yaml ]; then bank=true; fi
+          if [ "$HAS_LOCAL" = "true" ] || [ -f me/identity.yaml ] || [ -f config.local.yaml ]; then ident=true; fi
+          if { [ "$bank" = true ] && [ "$ident" = true ]; } || [ "$EVENT" != "schedule" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "Not set up yet: scheduled runs start once you've run jobpilot-setup and filled in me/." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   jobpilot:
-    # never runs on a public repository (CVs, phone and email would be downloadable by anyone);
-    # skipped instead of failed, so a public template copy doesn't file failure issues
-    if: ${{ github.event.repository.private }}
+    # never runs on a public repository (CVs, phone and email would be downloadable by anyone)
+    needs: ready
+    if: ${{ needs.ready.outputs.ok == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -152,9 +188,13 @@ jobs:
         run: python -m jobpilot probe --limit 15
       - name: Inspect forms (every question real forms ask; no typing, no upload)
         if: steps.mode.outputs.mode == 'inspect'
+        env:
+          INSPECT_COMPANY: ${{ inputs.company }}
         run: python -m jobpilot inspect --limit 24
       - name: Rehearse (fill real forms like a run; no upload, no submit)
         if: steps.mode.outputs.mode == 'rehearse'
+        env:
+          INSPECT_COMPANY: ${{ inputs.company }}
         run: python -m jobpilot rehearse --limit 16
 
       - name: Check-in (watchdog)

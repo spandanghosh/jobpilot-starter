@@ -73,7 +73,21 @@ _ACK_LABEL = re.compile(
 )
 _ACK_CHOICE = re.compile(r"acknowledg|confirm|i (have )?read|understand|agree|certify|consent|^yes\b|accept")
 _ACK_NEG = re.compile(r"\bnot\b|decline|do not|don't|disagree|^no\b")
-_HEAR = re.compile(r"how did you (hear|find|learn)|where did you (hear|find|see)|source of (your )?application")
+# "I confirm I have 5+ years of Kubernetes" / "I confirm I'm willing to relocate" look like acknowledgements
+# but state a fact about you: they go to the CV and location rules, never ticked as a formality
+_AI_TOPICS = ["llm", "rag", "agent", "genai", "generative ai", "langchain", "langgraph", "machine learning", "nlp"]
+_FACT_NOT_ACK = re.compile(
+    r"experience|years?\b|willing|relocat|require[sd]? (you|being|me)|based in|located in|live in|on-?site|"
+    r"in[- ]office|work from office|degree|certif(ied|ication) in|fluent|proficien"
+)
+_CURRENT_PAY = re.compile(
+    r"\b(current|present|existing|last drawn|fixed \+ variable)\b.{0,40}\b(ctc|salary|compensation|pay|package)\b|"
+    r"\b(ctc|salary|compensation|package)\b.{0,20}\b(current|present|fixed \+ variable)\b"
+)
+_HEAR = re.compile(
+    r"how did you (hear|find|learn|get to know|come across)|where did you (hear|find|see)|source of (your )?application|"
+    r"how you (heard|found|learned) (about|of)"
+)
 _HEAR_CHOICES = [
     "Company careers page",
     "Careers Website",
@@ -102,7 +116,8 @@ _MOTIVATION = re.compile(
 _FIT = re.compile(r"good fit|why should we hire|what makes you (a )?(great|strong|good)")
 _STORY = re.compile(
     r"achievements?|accomplishments?|proud of|(most )?interesting .*(challenge|problem)|challenge you (solved|faced)|"
-    r"problem (that )?you (personally )?(solved|turned|tackled)|tell us about (a|one) (time|project|problem)"
+    r"problem (that )?you (personally )?(solved|turned|tackled)|tell us about (a|one) (time|project|problem)|"
+    r"tell us about something you(['’ ]?ve| have)? built"
 )
 _SKILL_EXP = re.compile(
     r"(experience|worked|working|familiar(ity)?|hands-on|expertise) (with|in|on|using|building|writing)\s+(?P<t>.+)|"
@@ -118,7 +133,33 @@ _PREV_EMPLOYED = re.compile(
 _RESIDE_COUNTRY = re.compile(
     r"(country|place) (where |that |in which )?you (currently )?(reside|live|are based|are located)"
 )
-_BASED_IN = re.compile(r"^are you (currently )?(based|located|living|residing) in (the )?(?P<place>[a-z .\-]+?)\??$")
+_BASED_IN = re.compile(
+    r"^are you (currently )?(based|located|living|residing) (in|out of) (the )?(?P<place>[a-z .\-]+?)\s*\??$"
+)
+# "This role requires you to be in Bengaluru. Are you okay with that?" / "Job location, Bangalore (Onsite).
+# Kindly apply if that works?": a question about WHERE the job is. Answered only when it's the city you live in;
+# anywhere else (or office-attendance rules like "5 days from office") stays your decision.
+_ROLE_CITY = re.compile(
+    r"(requires you to be (based )?in|job location,?)\s+(?P<place>[a-z .\-]+?)\s*(\(onsite\)|onsite)?[.?,]?\s+"
+    r"(are you (ok|okay|fine|comfortable) with (that|this)|kindly apply if (that|this) works|would (that|this) work)"
+)
+_CITY_ALIASES = [
+    {"bangalore", "bengaluru", "blr"},
+    {"mumbai", "bombay"},
+    {"gurgaon", "gurugram"},
+    {"delhi", "new delhi"},
+    {"chennai", "madras"},
+    {"kolkata", "calcutta"},
+]
+
+
+def _same_city(place: str, location: str) -> bool:
+    place, location = place.strip(), location.lower()
+    if place and place in location:
+        return True
+    return any(place in grp and any(a in location for a in grp) for grp in _CITY_ALIASES)
+
+
 _INTERVIEWED = re.compile(r"interviewed (at|with) .* before|have you ever interviewed")
 _ADULT = re.compile(r"at least 18|over (the age of )?18|18 years (of age|or older)")
 _RESIDENCE = re.compile(r"where do you (currently )?live|country of residence|which country do you (live|reside)")
@@ -126,7 +167,7 @@ _LOCATION = re.compile(
     r"^\s*(location|city)( \(city\))?\s*$|where are you (currently )?(located|based)|current location|location \(city\)"
 )
 _UNIVERSITY = re.compile(r"^\s*(university|college|school)( name)?\s*$|which (university|college)")
-_NOTICE = re.compile(r"notice period")
+_NOTICE = re.compile(r"notice period|how (quickly|soon) can you join|when can you join|joining time")
 _SALARY = re.compile(r"salary|compensation expectation|expected (yearly |annual )?(pay|ctc|compensation)|\bctc\b")
 _RELOCATE = re.compile(r"relocat")
 _ONSITE = re.compile(
@@ -326,6 +367,19 @@ def _has_skill(term: str, bank_text: str) -> bool:
     return re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", bank_text) is not None
 
 
+def _days_choice(choices: list[str], days: int) -> str | None:
+    """'0-15 days', '15-30 days', '1 month', 'Immediate' ... -> the one range your notice period falls in."""
+    hits = []
+    for c in choices:
+        n = norm(c).replace("one month", "30 days").replace("1 month", "30 days").replace("2 months", "60 days")
+        m = re.search(r"(\d+)\s*(-|–|to)\s*(\d+)\s*days?", n)
+        if m and int(m.group(1)) <= days <= int(m.group(3)):
+            hits.append(c)
+        elif re.fullmatch(r"(\d+) days?", n) and int(re.match(r"\d+", n).group()) == days:
+            hits.append(c)
+    return hits[0] if len(hits) == 1 else None
+
+
 def _range_choice(choices: list[str], years: float) -> str | None:
     """'Less than 5 Years', '1-3 Years', '5-8 Years', 'Above 8+ Years', 'Intern / Fresher' ..."""
     hits = []
@@ -457,7 +511,11 @@ def answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rul
         return Answer(val, "country rules")
 
     # 6. required acknowledgements (privacy, data transfer, arbitration, guidelines)
-    if q.kind in ("single", "multi", "bool") and _ACK_LABEL.search(low) and not _SALARY.search(low):
+    if (
+        q.kind in ("single", "multi", "bool")
+        and _ACK_LABEL.search(low)
+        and not (_SALARY.search(low) or _NOTICE.search(low) or _FACT_NOT_ACK.search(low))
+    ):
         if not ctx.auto_ack:
             return Answer(reason=f"acknowledgement (auto_acknowledge is off): {label}")
         if q.kind == "bool":
@@ -486,6 +544,12 @@ def answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rul
         return Answer(f"{days} days from offer ({d.strftime('%d %b %Y')})", f"notice period ({days} days)")
 
     # 9. experience with a named skill: only if your CV shows it
+    # 9a. spoken languages: English, the language your CV and applications are written in
+    if q.kind == "multi" and q.choices and re.search(r"\blanguage", low) and not re.search(r"programming", low):
+        eng = [c for c in q.choices if re.match(r"english\b", norm(c))]
+        if eng:
+            return Answer(eng[:1], "the language of your CV")
+        return Answer(reason=f"only you can answer: {label}")
     # 9a. "select all that apply" skill lists: tick only what your CV shows
     if q.kind == "multi" and q.choices and re.search(r"select all|all that apply|which of the following", low):
         picks = [c for c in q.choices if any(_has_skill(t, ctx.bank_text) for t in _skill_terms(c))]
@@ -541,15 +605,22 @@ def answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rul
             c = choose(q.choices, [f.get("country", "")])
             return Answer(c, "your location", "your country is not an option")
         return Answer(f.get("country") or None, "your location")
-    mb = _BASED_IN.match(low)
-    if mb and (q.kind == "bool" or q.choices):
+    mb = _BASED_IN.match(low) or _ROLE_CITY.search(low)
+    if mb:
         place = mb.group("place").strip()
         loc = norm(f.get("location", ""))
         if not loc:
             return Answer(reason=f"no location in your details: {label}")
-        here = place in loc or (place in ("india", "south asia", "asia") and "india" in loc)
-        c = ("Yes" if here else "No") if q.kind == "bool" else _yes_no(q.choices, here)
-        return Answer(c, "your location", "no matching option")
+        here = _same_city(place, loc) or (place in ("india", "south asia", "asia") and "india" in loc)
+        if not here and not _BASED_IN.match(low):  # "are you ok working in <another city>?": your call
+            return Answer(reason=f"only you can answer: {label}")
+        if q.kind == "bool" or q.choices:
+            c = ("Yes" if here else "No") if q.kind == "bool" else _yes_no(q.choices, here)
+            return Answer(c, "your location", "no matching option")
+        if here:
+            city = f.get("location", "").split(",")[0].strip()
+            return Answer(f"Yes, I'm based in {city}.", "your location")
+        return Answer(reason=f"only you can answer: {label}")
     if q.kind == "location" or _LOCATION.search(low):
         return Answer(f.get("location") or None, "your location")
     if _EMPLOYER.search(low):
@@ -559,6 +630,12 @@ def answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rul
     if _UNIVERSITY.search(low) and ctx.education:
         return Answer(ctx.education[0].get("school") or None, "your CV")
     if _NOTICE.search(low):
+        if q.choices:
+            c = choose(q.choices, [f"{ctx.notice_days} days", str(ctx.notice_days), f.get("notice") or ""])
+            c = c or _days_choice(q.choices, ctx.notice_days)
+            return Answer(c, "your notice period", "no matching option")
+        if re.search(r"in days|\(days\)|number of days", low):
+            return Answer(str(ctx.notice_days), "your notice period")
         return Answer(f.get("notice") or None, "your notice period")
     if _ADULT.search(low):
         c = _yes_no(q.choices, True) if q.choices else "Yes"
@@ -588,11 +665,18 @@ def answer(q: Question, ctx: Context) -> Answer:  # noqa: C901 - one ordered rul
     # 12. motivation, fit and stories: built from the job and your own CV bullets
     if q.kind in ("longtext", "text") and (_MOTIVATION.search(low) or _FIT.search(low)):
         return Answer(_pitch(ctx) or None, "the job + your CV bullets", "no pitch available")
+    topic_terms = [t for t in _AI_TOPICS if re.search(rf"\b{t}", low)]
+    if q.kind in ("longtext", "text") and _STORY.search(low) and topic_terms:  # asks about specific work
+        have = [t for t in topic_terms if _has_skill(t, ctx.bank_text)]
+        quoted = _quote_bullets(ctx, have) if have else ""
+        return Answer(quoted or None, "your CV bullets", f"no CV bullet about {', '.join(topic_terms[:3])}: {label}")
     if q.kind in ("longtext", "text") and _STORY.search(low):
         return Answer(_story(ctx, label) or None, "your CV bullets", "no CV bullet to tell this from")
 
     # 13. things only you know
-    if _SALARY.search(low):
+    if _SALARY.search(low) or _CURRENT_PAY.search(low):
+        if _CURRENT_PAY.search(low):  # what you earn now is yours to share, never the expected figure
+            return Answer(reason=f"salary: only you can answer: {label}")
         if canon(ctx.market) == canon(ctx.home):
             v = next((v for k, v in (ctx.answers or {}).items() if k in ("expected ctc", "expected salary")), None)
             if v and q.kind in ("text", "longtext"):

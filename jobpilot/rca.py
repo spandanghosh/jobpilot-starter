@@ -31,6 +31,58 @@ class RCA:
 _RULES: list[tuple[str, str, str, str, bool]] = [
     # (regex on the note, category, cause, fix, retry)
     (
+        r"^submitted|submitted\?|confirmation unreadable",
+        "unconfirmed_submit",
+        "Submit was pressed but success couldn't be confirmed, so it may have gone through.",
+        "Check your inbox for the employer's confirmation before applying again. Not retried (no double application).",
+        False,
+    ),
+    (
+        r"security code",
+        "security_code",
+        "The employer emailed a security code after Submit and it didn't reach the bot in time.",
+        "Check your inbox for the employer's code email; if the application isn't confirmed, open the link "
+        "and submit again. Not retried automatically (the first submit may have gone through).",
+        False,
+    ),
+    (
+        r"no application form.*posting closed",
+        "posting_gone",
+        "The job posting has closed (the page says it was removed).",
+        "Nothing to do. Not retried.",
+        False,
+    ),
+    (
+        r"no application form",
+        "form_missing",
+        "The job page showed no application form (it may be hosted elsewhere, or the page didn't load).",
+        "Retried once next run; if it repeats, open the link and apply there.",
+        True,
+    ),
+    (
+        r"needs your answer: (?P<q>.+)",
+        "missing_answer",
+        "The form asks something only you can answer: {q}.",
+        "Add your answer to me/identity.yaml (under `answers:` or `questions:`; legal questions are answered by country "
+        "rules, never from there), or apply yourself. Retried once after your answers change.",
+        False,
+    ),
+    (
+        r"form fill incomplete: (?P<q>.+)",
+        "form_gap",
+        "Some required fields couldn't be filled automatically: {q}.",
+        "Apply yourself with the tailored CV, or add the missing facts to your bank. Retried when the filler "
+        "learns these fields.",
+        False,
+    ),
+    (
+        r"not clickable",
+        "form_layout",
+        "The submit button was hidden or covered, so it was never clicked (nothing was sent).",
+        "Apply yourself with the tailored CV linked in the report. Not retried.",
+        False,
+    ),
+    (
         r"email verification code",
         "email_code",
         "The job board asked to verify the application with a code it emailed to you (its spam check).",
@@ -48,8 +100,8 @@ _RULES: list[tuple[str, str, str, str, bool]] = [
         r"unanswered required: (?P<q>.+)",
         "missing_answer",
         "The form has required question(s) with no configured answer: {q}.",
-        "Add a matching keyword and answer under `answers:` in config.local.yaml and re-upload the secret, "
-        "or apply yourself. Retried automatically once the answer exists.",
+        "Add your answer to me/identity.yaml (under `answers:` or `questions:`; legal questions are answered by country "
+        "rules, never from there), or apply yourself. Retried once after your answers change.",
         False,
     ),
     (
@@ -148,7 +200,7 @@ _RULES: list[tuple[str, str, str, str, bool]] = [
 
 
 def classify(note: str) -> RCA:
-    text = note or ""
+    text = (note or "").split(" | answers:")[0]  # your answers are logged after this; never classify them
     for pattern, category, cause, fix, retry in _RULES:
         m = re.search(pattern, text, re.I)
         if m:

@@ -101,6 +101,8 @@ pre{{white-space:pre-wrap;background:#f7f7f7;padding:10px;border-radius:6px}}</s
 # ------------------------------------------------------------------ the one daily email
 _REASONS = [
     (r"captcha", "The site's anti-bot check stopped the bot. Apply yourself (2 min)."),
+    (r"not clickable", "Bot couldn't press this form's Submit button. Apply yourself with the CV (2 min)."),
+    (r"no application form", "No form on the job page. Open it: if the job is still open, apply there."),
     (r"untrusted_host|not an automated form host|allow-list", "Form is on the company's own site. Apply there."),
     (r"submitted\?|unconfirmed|no confirmation", "Bot pressed Submit, no confirmation seen. Check your inbox first."),
     (r"not received in time|relay unavailable", "Greenhouse code not entered in time. Apply yourself."),
@@ -142,7 +144,12 @@ def daily_markdown(tracker, applied, review, drafts, errs, cv_links, today, cv_i
         return f" · [CV (PDF)]({url})" if url else " · CV: not available"
 
     since = (_date.fromisoformat(today) - timedelta(days=1)).isoformat()
-    real = [r for r in review if not str(r["note"] or "").startswith("backlog")]
+    # a closed posting needs nothing from you: leave it out of "needs you"
+    real = [
+        r
+        for r in review
+        if not str(r["note"] or "").startswith("backlog") and "posting closed" not in str(r["note"] or "")
+    ]
     new = [r for r in real if str(r["updated"] or "") >= since]
     old = [r for r in real if r not in new]
     subject = f"jobpilot {today}: {len(applied)} applied, {len(new)} new need you"
@@ -156,10 +163,16 @@ def daily_markdown(tracker, applied, review, drafts, errs, cv_links, today, cv_i
         md += ["## Needs you (open the job, attach the CV, answer what's listed)", ""]
         for r in new[:15]:
             md += [f"- **{r['company']}**: [{r['title']}]({r['url']}){cv(r)}  ", f"  {action_for(r['note'])}"]
+        if len(new) > 15:  # the rest, one line each, so nothing that needs you is hidden
+            md += ["", f"<details><summary>{len(new) - 15} more new</summary>", ""]
+            md += [f"- {r['company']}: [{r['title']}]({r['url']}){cv(r)} · {action_for(r['note'])}" for r in new[15:]]
+            md += ["", "</details>"]
         md += [""]
     if old:
         md += ["<details><summary>Still waiting from earlier days (" + str(len(old)) + ")</summary>", ""]
-        md += [f"- {r['company']}: [{r['title']}]({r['url']}){cv(r)} · {action_for(r['note'])}" for r in old[:30]]
+        md += [f"- {r['company']}: [{r['title']}]({r['url']}){cv(r)} · {action_for(r['note'])}" for r in old[:100]]
+        if len(old) > 100:
+            md += [f"- … and {len(old) - 100} more (all of them: tracker.csv in the run files)"]
         md += ["", "</details>", ""]
     if drafts:
         md += ["<details><summary>Cold-email drafts (" + str(min(len(drafts), 3)) + ")</summary>", ""]

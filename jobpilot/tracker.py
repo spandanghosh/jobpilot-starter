@@ -147,11 +147,12 @@ class Tracker:
             )
             version = 5
         self._requeue_on_filler_change()
+        self._rescue_v1()
         self.db.execute("INSERT OR REPLACE INTO meta VALUES ('data_version', ?)", (str(version),))
         self.db.commit()
 
     # Bump when the form filler learns new questions: every job held for a form gap is retried once.
-    FILLER_VERSION = "3"
+    FILLER_VERSION = "4"
     # notes are stored as "<rca category> | <detail>"; match the detail anywhere in the note
     _FORM_GAP = (
         "%unanswered required:%",
@@ -162,6 +163,50 @@ class Tracker:
         "%not an automated form host%",
         "%form fill error before submit%",
     )
+
+    def requeue_on_answers_change(self, digest: str) -> int:
+        """Your `answers:` changed: jobs held only for a missing answer get one more try."""
+        row = self.db.execute("SELECT value FROM meta WHERE key='answers_hash'").fetchone()
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('answers_hash', ?)", (digest,))
+        if row is None or row["value"] == digest:  # first sight: remember, don't requeue
+            self.db.commit()
+            return 0
+        # not gated on attempts: each try was stopped before Submit, and this fires only when you change
+        # your answers, so it can't loop. One try is left after it.
+        cur = self.db.execute(
+            "UPDATE jobs SET status='new', attempts=1, rca='', note='backlog: requeued (your answers changed)' "
+            "WHERE status='needs_review' AND note NOT LIKE '%submit%' AND note NOT LIKE '%security code%' "
+            "AND (note LIKE '%unanswered required:%' OR note LIKE '%needs your answer:%')"
+        )
+        self.db.commit()
+        return cur.rowcount
+
+    def form_broken_since(self, company: str, days: int) -> bool:
+        """Two jobs at this company failed on the form itself recently (no form, hidden button, page
+        never ready): its pages differ from what the bot knows, so stop picking it for a while."""
+        since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        row = self.db.execute(
+            "SELECT COUNT(*) AS n FROM jobs WHERE company=? AND updated >= ? AND status='needs_review' "
+            "AND note NOT LIKE '%posting closed%' AND note NOT LIKE '%submitted%' AND ("  # closed jobs: not the form's fault
+            "note LIKE '%submit button not found%' OR note LIKE '%hosted elsewhere%' "
+            "OR note LIKE '%not clickable%' OR note LIKE '%ElementHandle.click%')",
+            (company, since),
+        ).fetchone()
+        return bool(row and row["n"] >= 2)
+
+    def _rescue_v1(self) -> int:
+        """One-time: jobs that gave up only because a hidden submit button timed out (click never
+        happened, so nothing was sent) get one more try with the visible-button fix."""
+        if self.db.execute("SELECT 1 FROM meta WHERE key='rescue_v1'").fetchone():
+            return 0
+        cur = self.db.execute(
+            "UPDATE jobs SET status='new', attempts=1, rca='', note='backlog: retry once (submit-button fix)' "
+            "WHERE status='needs_review' AND ats='lever' AND note LIKE '%gave up%' "
+            "AND note LIKE '%ElementHandle.click%' AND note LIKE '%waiting for element to be%' "
+            "AND note NOT LIKE '%submitted%'"
+        )
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('rescue_v1', '1')")
+        return cur.rowcount
 
     def _requeue_on_filler_change(self) -> int:
         row = self.db.execute("SELECT value FROM meta WHERE key='filler_version'").fetchone()
@@ -284,7 +329,7 @@ class Tracker:
         )
         self.db.commit()
 
-    def record_outcome(self, job_id: str, status: str, note: str = "") -> dict | None:
+    def record_outcome(self, job_id: str, status: str, note: str = "", clicked: bool = False) -> dict | None:
         """Store an apply attempt. Applied -> done. Anything else gets an RCA and either goes back to
         the backlog for an automatic retry (transient causes) or to your review list."""
         from .rca import classify, next_action
@@ -300,7 +345,13 @@ class Tracker:
         row = self.db.execute("SELECT attempts FROM jobs WHERE id=?", (job_id,)).fetchone()
         attempts = (row["attempts"] or 0) + 1 if row else 1
         rca = classify(note)
+        if clicked and not note.lower().startswith("submitted"):
+            note = f"submitted? {note}"  # Submit was pressed: it may have gone through
+            rca = classify(note)
         new_status, action = next_action(rca, attempts)
+        if clicked:  # never back to the backlog, whatever the note says: no double application
+            new_status = "needs_review"
+            action = action if not action.startswith("backlog") else "check your inbox"
         self.db.execute(
             "UPDATE jobs SET status=?, note=?, rca=?, attempts=?, last_attempt=?, updated=? WHERE id=?",
             (new_status, f"{action} | {note}"[:500], json.dumps(rca.to_dict()), attempts, _now(), _now(), job_id),
@@ -325,12 +376,21 @@ class Tracker:
         self.db.commit()
 
     def applied_today(self, profile: str | None = None) -> int:
-        today = datetime.now(timezone.utc).date().isoformat()
-        sql = "SELECT COUNT(*) FROM jobs WHERE status='applied' AND substr(applied_at,1,10)=?"
-        args: tuple = (today,)
+        # "today" is your local day (JOBPILOT_TZ), the one the reports and the daily cap talk about
+        import os
+        from zoneinfo import ZoneInfo
+
+        try:
+            tz = ZoneInfo(os.environ.get("JOBPILOT_TZ") or "Asia/Kolkata")
+        except Exception:  # noqa: BLE001 - unknown zone name: India time, as before
+            tz = ZoneInfo("Asia/Kolkata")
+        local = datetime.now(tz)
+        since = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+        sql = "SELECT COUNT(*) FROM jobs WHERE status='applied' AND applied_at >= ?"
+        args: tuple = (since,)
         if profile:
             sql += " AND profile=?"
-            args = (today, profile)
+            args = (since, profile)
         return self.db.execute(sql, args).fetchone()[0]
 
     def rows(self, query: str = "all_visible", args: tuple = ()) -> list[sqlite3.Row]:

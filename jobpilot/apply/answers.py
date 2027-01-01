@@ -327,5 +327,6 @@ CONSENT = re.compile(
 )
 NOT_CONSENT = re.compile(
     r"marketing|newsletter|future (job|role|opportunit)|talent (community|pool|network)|text message|sms|whatsapp|"
-    r"gender|race|veteran|disab|ethnic|orientation|pronoun"
+    r"gender|race|veteran|disab|ethnic|orientation|pronoun|third.part|partner|share my|retain|store my|"
+    r"other (roles|positions|opportunit|vacanc)|future (position|vacanc)|keep my (data|details|cv|resume)"
 )

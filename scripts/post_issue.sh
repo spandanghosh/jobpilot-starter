@@ -9,11 +9,15 @@ if [ ! -s "$TITLE_FILE" ] || [ ! -s "$BODY_FILE" ]; then
 fi
 TITLE="$(head -1 "$TITLE_FILE")"
 BODY="$(mktemp)"
-{ printf "@%s\n\n" "$OWNER"; cat "$BODY_FILE"; printf "\n\n---\nRun log and files: %s\n" "${RUN_URL:-}"; } > "$BODY"
+# GitHub rejects bodies over 65,536 characters: keep the top of the report and say where the rest is
+{ printf "@%s\n\n" "$OWNER"; head -c 60000 "$BODY_FILE"
+  if [ "$(wc -c < "$BODY_FILE")" -gt 60000 ]; then printf "\n\n(report cut to fit: the full list is in the run files)"; fi
+  printf "\n\n---\nRun log and files: %s\n" "${RUN_URL:-}"; } > "$BODY"
 gh label create jobpilot-report --color 0E8A16 --description "jobpilot updates" --force >/dev/null 2>&1 || true
 gh issue create --title "$TITLE" --body-file "$BODY" --assignee "$OWNER" --label jobpilot-report \
   || gh issue create --title "$TITLE" --body-file "$BODY" --assignee "$OWNER" \
-  || gh issue create --title "$TITLE" --body-file "$BODY"
+  || gh issue create --title "$TITLE" --body-file "$BODY" \
+  || { echo "::error::could not post the report issue"; exit 1; }
 
 # keep the issue list short: close report issues older than 3 days (emails already went out)
 CUTOFF="$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)"
