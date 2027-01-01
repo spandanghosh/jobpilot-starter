@@ -1,0 +1,44 @@
+name: 5. Let the bot submit (optional)
+description: 'Off by default: the bot prepares each application and you press Submit. Switch it on only
+  when you trust it.'
+title: Let the bot submit
+labels:
+- jobpilot-submit
+body:
+- type: markdown
+  attributes:
+    value: 'Check a few daily emails first: the matched jobs and the tailored CVs should look right to
+      you.
+
+
+      Only simple forms where every question already has an answer are submitted; the rest stay in your
+      email for you. To stop, fill this form again and pick No. Some employers then email a security code:
+      jobpilot asks you for it.'
+- type: dropdown
+  id: choice
+  attributes:
+    label: Should the bot press Submit for you?
+    options:
+    - No, I'll submit myself
+    - Yes, submit for me
+  validations:
+    required: true
+- type: input
+  id: cap
+  attributes:
+    label: Most applications per day
+    description: 1 to 25.
+    placeholder: '10'
+- type: checkboxes
+  id: ack
+  attributes:
+    label: Before you switch it on
+    options:
+    - label: I've checked the matched jobs and CVs in my emails, and I'm responsible for what is sent
+        in my name.
+  validations:
+    required: true
+- type: input
+  id: phrase
+  attributes:
+    label: 'Type: I understand'

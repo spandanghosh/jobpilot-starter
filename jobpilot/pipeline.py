@@ -14,10 +14,11 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import date
+import re
 from pathlib import Path
 
 from . import digest, outreach, tailor, trace
-from .config import identity_ready
+from .config import ROOT, identity_ready
 from .filters import apply_filters
 from .models import Job
 from .report import RunReport
@@ -124,6 +125,11 @@ def stage_select(ctx: Ctx, jobs: list[Job]) -> list[Job]:
     # your own answers live under `questions:` (and older setups under `answers:`)
     answers = json.dumps([cfg.get("answers") or {}, cfg.get("questions") or []], sort_keys=True, default=str)
     requeued = tr.requeue_on_answers_change(hashlib.sha256(answers.encode()).hexdigest()[:16])
+    rq = ROOT / "me" / "requeue.txt"  # written by the "Answer a question" form
+    if rq.exists():
+        requeued += tr.requeue_ids(
+            [x for x in rq.read_text(encoding="utf-8").split() if re.fullmatch(r"[0-9a-f]{16}", x)]
+        )
     if requeued:
         st.notes.append(f"your answers changed: {requeued} job(s) held for an answer get another try")
     funnel = {"handled before": 0, "rejected before": 0, "filters": 0, "score too low": 0, "duplicate role": 0}

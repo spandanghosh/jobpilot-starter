@@ -1,0 +1,144 @@
+name: 1. Set me up
+description: 'Start here: your details, your CV and the jobs you want. Takes about 5 minutes.'
+title: Set me up
+labels:
+- jobpilot-setup
+body:
+- type: markdown
+  attributes:
+    value: '**Check first:** the top of this page shows a lock and *your* username. If not, you''re on
+      the public template: stop, and make your own private copy first.
+
+
+      Only you can see this. jobpilot saves it to your private files, then removes it from this page.
+      It never invents anything: your CV lines are copied word for word. Nothing goes to any employer
+      until you switch on form 5.'
+- type: input
+  id: first
+  attributes:
+    label: First name
+  validations:
+    required: true
+- type: input
+  id: last
+  attributes:
+    label: Last name
+- type: input
+  id: email
+  attributes:
+    label: Email
+    description: The address employers should reply to.
+  validations:
+    required: true
+- type: input
+  id: phone
+  attributes:
+    label: Phone (with country code)
+    placeholder: +91 98xxxxxxxx
+- type: input
+  id: linkedin
+  attributes:
+    label: LinkedIn (optional)
+    placeholder: https://www.linkedin.com/in/...
+- type: dropdown
+  id: city
+  attributes:
+    label: City you live in
+    description: Also sets your time zone for the daily emails. Not listed? Pick Other and fill the three
+      boxes below.
+    options:
+    - Bengaluru
+    - Hyderabad
+    - Pune
+    - Mumbai
+    - Delhi NCR
+    - Chennai
+    - Kolkata
+    - London
+    - Manchester
+    - Dublin
+    - Berlin
+    - Munich
+    - Amsterdam
+    - Paris
+    - Warsaw
+    - Dubai
+    - Singapore
+    - Sydney
+    - Toronto
+    - New York
+    - San Francisco Bay Area
+    - Other (type it below)
+  validations:
+    required: true
+- type: input
+  id: other_city
+  attributes:
+    label: Your city, if Other
+- type: input
+  id: other_country
+  attributes:
+    label: Country, if Other
+- type: input
+  id: other_tz
+  attributes:
+    label: Time zone, if Other
+    placeholder: Europe/Madrid
+    description: 'Find yours: https://en.wikipedia.org/wiki/List_of_tz_database_time_zones'
+- type: dropdown
+  id: kind
+  attributes:
+    label: Kind of work
+    options:
+    - Software / AI / data
+    - Nursing / healthcare
+  validations:
+    required: true
+- type: textarea
+  id: titles
+  attributes:
+    label: Job titles you want
+    description: One per line.
+    placeholder: 'backend engineer
+
+      software engineer
+
+      ai engineer'
+  validations:
+    required: true
+- type: input
+  id: places
+  attributes:
+    label: Other cities, or 'remote' (optional)
+    placeholder: remote, hyderabad
+- type: input
+  id: years
+  attributes:
+    label: Years of work experience
+    placeholder: '3'
+- type: input
+  id: notice
+  attributes:
+    label: Notice period (days)
+    placeholder: '30'
+- type: input
+  id: pay
+  attributes:
+    label: Minimum yearly pay, in your currency (optional)
+    description: 'Jobs that clearly pay less are skipped. Example: 2500000 for ₹25 LPA, or 60000 for €60k.'
+    placeholder: '2500000'
+- type: checkboxes
+  id: employer
+  attributes:
+    label: Your current employer
+    description: Normally jobpilot never applies to the company you work at now.
+    options:
+    - label: It's OK to apply to my current employer
+- type: textarea
+  id: cv
+  attributes:
+    label: Your CV (paste the whole text)
+    description: Open your CV, select all, copy, paste here. Keep the headings (Experience, Education,
+      Skills). Each achievement on its own line; if your copy lost the bullet marks, that's fine.
+  validations:
+    required: true

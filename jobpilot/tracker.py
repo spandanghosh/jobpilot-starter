@@ -181,6 +181,26 @@ class Tracker:
         self.db.commit()
         return cur.rowcount
 
+    def requeue_ids(self, ids: list[str]) -> int:
+        """Jobs you answered a question for (answer form): one more try. Never a job whose Submit was
+        pressed, and never one already applied to."""
+        row = self.db.execute("SELECT value FROM meta WHERE key='requeued_ids'").fetchone()
+        done = set((row["value"] if row else "").split())  # me/requeue.txt stays in the repo: once per id
+        n = 0
+        for jid in ids:
+            if jid in done:
+                continue
+            done.add(jid)
+            cur = self.db.execute(
+                "UPDATE jobs SET status='new', attempts=1, rca='', note='backlog: requeued (you answered)' "
+                "WHERE id=? AND status='needs_review' AND note NOT LIKE '%submit%' AND note NOT LIKE '%security code%'",
+                (jid,),
+            )
+            n += cur.rowcount
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES ('requeued_ids', ?)", (" ".join(sorted(done)),))
+        self.db.commit()
+        return n
+
     def form_broken_since(self, company: str, days: int) -> bool:
         """Two jobs at this company failed on the form itself recently (no form, hidden button, page
         never ready): its pages differ from what the bot knows, so stop picking it for a while."""

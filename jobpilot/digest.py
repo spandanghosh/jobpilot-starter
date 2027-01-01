@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import re
 from datetime import date
 from pathlib import Path
 
@@ -33,8 +34,14 @@ def _link(url, text):
 def write(
     tracker, drafts: list[dict], out_dir: Path, report=None, cv_links: dict | None = None, cv_index_url: str = ""
 ) -> str:
-    today = date.today().isoformat()
-    applied = tracker.rows("applied_on", (today,))
+    from datetime import timezone as _tz
+
+    from .updates import _ist_now  # your local time (JOBPILOT_TZ), despite the old name
+
+    local = _ist_now()
+    today = local.date().isoformat()
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(_tz.utc).isoformat()
+    applied = tracker.rows("applied_since", (midnight,))  # your local day, not the server's UTC day
     review = tracker.rows("needs_review")
     failed = tracker.rows("failed_on", (today,))
     parts = [
@@ -128,11 +135,45 @@ def action_for(note: str) -> str:
             ).strip()
             for q in m.group(1).split(" | ")
         ]
-        return "Answer: " + " / ".join(q[:110] for q in qs[:3] if q)
+        from .intake import is_legal_question
+
+        shown = [
+            q[:110] + (" (answer this one yourself on the employer's form)" if is_legal_question(q) else "")
+            for q in qs[:3]
+            if q
+        ]
+        return "Answer: " + " / ".join(shown)
     m = re.search(r"form fill incomplete: (.*)", note or "", re.I)
     if m:
         return "Bot couldn't fill: " + m.group(1)[:120] + ". Apply yourself."
     return (note or "Apply yourself.")[:140]
+
+
+def _repo_url() -> str:
+    import os
+
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    return f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}" if repo else ""
+
+
+def answer_link(r) -> str:
+    """' · [Answer this](...)': opens the 'Answer a question' form with the question and job filled in."""
+    from urllib.parse import quote
+
+    base = _repo_url()
+    m = re.search(r"needs your answer: (.*)", str(r["note"] or ""), re.I)
+    if not base or not m:
+        return ""
+    from .intake import is_legal_question
+
+    qs = [
+        re.sub(r"^(no rule for|only you can answer|[a-z -]+: only you can answer):\s*", "", x, flags=re.I).strip()
+        for x in m.group(1).split(" | ")
+    ]
+    q = next((x for x in qs if x and not is_legal_question(x)), "")[:200]  # legal ones: on the employer's form
+    if not q:
+        return ""
+    return f" · [Answer this]({base}/issues/new?template=2-answer.yml&question={quote(q)}&job={quote(str(r['id']))})"
 
 
 def daily_markdown(tracker, applied, review, drafts, errs, cv_links, today, cv_index_url="") -> tuple[list[str], str]:
@@ -141,7 +182,7 @@ def daily_markdown(tracker, applied, review, drafts, errs, cv_links, today, cv_i
 
     def cv(r):
         url = cv_links.get(r["id"]) or (r["cv_url"] if "cv_url" in r.keys() else "")
-        return f" · [CV (PDF)]({url})" if url else " · CV: not available"
+        return f" · [CV (PDF)]({url})" if url else " · CV: in the run files (Actions tab) until it's uploaded"
 
     since = (_date.fromisoformat(today) - timedelta(days=1)).isoformat()
     # a closed posting needs nothing from you: leave it out of "needs you"
@@ -162,7 +203,10 @@ def daily_markdown(tracker, applied, review, drafts, errs, cv_links, today, cv_i
     if new:
         md += ["## Needs you (open the job, attach the CV, answer what's listed)", ""]
         for r in new[:15]:
-            md += [f"- **{r['company']}**: [{r['title']}]({r['url']}){cv(r)}  ", f"  {action_for(r['note'])}"]
+            md += [
+                f"- **{r['company']}**: [{r['title']}]({r['url']}){cv(r)}{answer_link(r)}  ",
+                f"  {action_for(r['note'])}",
+            ]
         if len(new) > 15:  # the rest, one line each, so nothing that needs you is hidden
             md += ["", f"<details><summary>{len(new) - 15} more new</summary>", ""]
             md += [f"- {r['company']}: [{r['title']}]({r['url']}){cv(r)} · {action_for(r['note'])}" for r in new[15:]]
@@ -198,4 +242,13 @@ def daily_markdown(tracker, applied, review, drafts, errs, cv_links, today, cv_i
         md += ["", "</details>"]
     if not (applied or new):
         md += ["Nothing new needs you today."]
+    if _repo_url():
+        md += [
+            "",
+            "---",
+            f"Change things without editing files: [answer a question]({_repo_url()}/issues/new?template=2-answer.yml) · "
+            f"[change my job search]({_repo_url()}/issues/new?template=3-search.yml) · "
+            f"[pause or resume]({_repo_url()}/issues/new?template=4-pause.yml) · "
+            f"[let the bot submit]({_repo_url()}/issues/new?template=5-submit.yml)",
+        ]
     return md, subject

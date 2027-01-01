@@ -1,0 +1,108 @@
+name: jobpilot-forms
+# Reads the jobpilot forms (Issues -> New issue) into your private files in me/, so nobody has to edit
+# YAML. Only YOUR issues in a PRIVATE copy are read. The form text reaches the script only as data
+# (an environment variable), is checked in code (CV lines word for word, no legal answers, the bot
+# submits only if you switch it on), and is removed from the issue once it's saved.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write   # commit the files in me/
+  issues: write     # reply, remove the form text, close
+  actions: write    # start a test run after setup
+
+concurrency:
+  group: jobpilot-forms
+  cancel-in-progress: false
+
+jobs:
+  public-guard:
+    # Someone filled a form on the PUBLIC template instead of their private copy: remove the text
+    # at once and tell them where to go. (GitHub keeps edit history; the owner should also switch
+    # Issues off on the public template: Settings -> General -> Features -> Issues.)
+    if: >-
+      (!github.event.repository.private || github.event.repository.is_template) &&
+      (contains(github.event.issue.body, '### Your CV (paste the whole text)') ||
+       contains(github.event.issue.body, '### Your answer') ||
+       contains(github.event.issue.body, '### Should the bot press Submit for you?') ||
+       contains(github.event.issue.body, '### Job link'))
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - run: |
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" -f state=closed \
+            -f body="Removed: this is the public template, so anything written here is public. Make your own private copy first (Use this template -> Private), then fill the form there." > /dev/null
+
+  read-form:
+    if: >-
+      github.event.repository.private &&
+      !github.event.repository.is_template &&
+      github.event.issue.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FORM_BODY: ${{ github.event.issue.body }}
+      ISSUE: ${{ github.event.issue.number }}
+      GH_TOKEN: ${{ github.token }}
+      HAS_LOCAL_SECRET: ${{ secrets.JOBPILOT_LOCAL_CONFIG_B64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Which form is it?
+        id: kind
+        run: |
+          pip install -q pyyaml
+          kind=$(python -c "import os; from jobpilot.intake import detect_kind; print(detect_kind(os.environ['FORM_BODY']))")
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          [ -n "$kind" ] || echo "Not a jobpilot form: nothing to do."
+      - name: Read it into me/
+        id: read
+        if: steps.kind.outputs.kind != ''
+        env:
+          KIND: ${{ steps.kind.outputs.kind }}
+        run: |
+          pip install -q -r requirements.txt
+          mkdir -p out
+          set +e
+          python -m jobpilot intake --kind "$KIND" --reply out/intake_reply.md
+          code=$?
+          set -e
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          [ $code -eq 0 ] || [ $code -eq 3 ] || exit 1
+      - name: Save (only files in me/)
+        if: steps.read.outputs.code == '0'
+        run: |
+          git config user.name "jobpilot"
+          git config user.email "jobpilot@users.noreply.github.com"
+          git add -A -f me/
+          if git status --porcelain | grep -v '^.. me/' | grep -q .; then
+            echo "::error::the form tried to change files outside me/; nothing saved"; exit 1
+          fi
+          if git diff --cached --quiet; then echo "nothing changed"; exit 0; fi
+          git commit -q -m "me: saved from form #${ISSUE}"
+          git pull -q --rebase && git push -q   # a run may have pushed meanwhile
+      - name: Reply, remove the form text, close
+        if: steps.read.outputs.code == '0'
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" -F body=@out/intake_reply.md > /dev/null
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" \
+            -f body="(Saved to your private files in me/ and removed from here.)" -f state=closed > /dev/null
+      - name: Explain what to fix (the form stays open so you can copy your text)
+        if: steps.read.outputs.code == '3'
+        run: gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" -F body=@out/intake_reply.md > /dev/null
+      - name: Start a test run
+        if: steps.read.outputs.code == '0' && hashFiles('out/intake_reply.md.dryrun') != ''
+        run: gh workflow run schedule.yml -f mode=dry-run -f slot=manual
+      - name: Something went wrong
+        if: failure()
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" \
+            -f body="Sorry, jobpilot couldn't read this form (nothing was saved). Run log: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" > /dev/null || true

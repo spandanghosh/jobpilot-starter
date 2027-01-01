@@ -1,0 +1,30 @@
+name: 2. Answer a question
+description: A form asked something only you can answer. Give your answer once; it's reused.
+title: Answer a question
+labels:
+- jobpilot-answer
+body:
+- type: markdown
+  attributes:
+    value: 'Legal questions (visa, sponsorship, work permission, citizenship, criminal record, equal opportunity)
+      are **never** saved: answer those yourself on the employer''s form.
+
+
+      To change an answer later, fill this form again with the same question.'
+- type: input
+  id: question
+  attributes:
+    label: Question (copy it from the email)
+  validations:
+    required: true
+- type: textarea
+  id: answer
+  attributes:
+    label: Your answer
+  validations:
+    required: true
+- type: input
+  id: job
+  attributes:
+    label: Job id (filled in for you)
+    description: Filled in if you came from the email's 'Answer this' link; otherwise leave it empty.

@@ -1,0 +1,15 @@
+name: 4. Pause or resume
+description: Stop jobpilot for a while, or start it again.
+title: Pause or resume
+labels:
+- jobpilot-pause
+body:
+- type: dropdown
+  id: choice
+  attributes:
+    label: What should jobpilot do?
+    options:
+    - Pause (no runs)
+    - Resume
+  validations:
+    required: true

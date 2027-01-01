@@ -28,12 +28,10 @@ only they know. Follow CLAUDE.md (truth rule, privacy, legal answers, auto_submi
    later, themselves, once they trust it.
 6. **The jobs they want.** Ask "What jobs, where, and what is your minimum pay?" and run the
    `new-profile` skill. Delete the example profiles they don't want (keep at least one).
-7. **Time zone.** Ask their city. Set `JOBPILOT_TZ` at the top of `.github/workflows/schedule.yml`
-   to its IANA name (e.g. Europe/Berlin). The crons in that file are UTC and were written for India
-   (08:37 and 19:37 runs, 22:07 digest, Sunday 21:07 weekly, check-ins 24 min after each run). Rewrite
-   every cron so the same local times happen in their zone, and update the matching `case` lines in
-   the "Decide what to run" step (they compare the exact cron strings) and the `SCHEDULE` checks in
-   the "Install Chromium" step. Avoid minute 0 and 30. Show them the new local times.
+7. **Time zone.** Ask their city. Write its IANA name as `timezone:` (top level) in
+   `me/identity.yaml`, e.g. `timezone: Europe/Berlin`. Don't edit the workflow: it wakes every 3
+   hours and `jobpilot/slots.py` picks the job for each window in that zone (runs 08-11 and 20-23,
+   daily email 23-02, weekly Sunday 14-17). Tell them those local times.
 8. **Notifications.** Ask them to open github.com > Settings > Notifications and make sure
    "Issues" email notifications are on for repositories they own: that is how the reports reach them.
 9. **Commit and push** on a branch, open a pull request if `main` is protected, otherwise push to

@@ -82,7 +82,7 @@ def test_run_update_names_the_slot_and_shows_github_delay(tmp_path, monkeypatch)
     r.started = datetime(2025, 12, 25, 19, 44, tzinfo=timezone.utc).isoformat(timespec="seconds")  # 01:14 IST
     title, md = updates.run_update(t, r, {"daily_application_cap": 25})
     assert "evening run" in title
-    assert "scheduled 19:37 IST, started 01:14 IST: GitHub delayed it 5h 37m" in md
+    assert "due 20:00 IST, started 01:14 IST: GitHub delayed it 5h 14m" in md
 
 
 def test_nightly_email_contains_full_cold_email_drafts(tmp_path):

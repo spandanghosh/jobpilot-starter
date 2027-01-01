@@ -77,9 +77,10 @@ def cmd_run(args) -> int:
     finally:
         # the update is written even if a stage blew up, so you always hear about the run
         try:
-            title, md = updates.run_update(ctx.tracker, ctx.report, ctx.cfg)
             if args.dry_run:
-                title = "[test] " + title
+                title, md = updates.test_run_update(ctx.tracker, ctx.report, ctx.cfg)
+            else:
+                title, md = updates.run_update(ctx.tracker, ctx.report, ctx.cfg)
             updates.write(ctx.cfg["paths"]["out"], title, md)
         except Exception as e:  # noqa: BLE001
             log.error("could not build the run update: %s", e)
@@ -410,6 +411,40 @@ def cmd_profiles(args) -> int:
     return 0
 
 
+def cmd_intake(args) -> int:
+    """Read a submitted issue form (body from $FORM_BODY, never from the command line) and write me/.
+    Writes the reply to --reply (plain words, no personal values). Exit 0 saved, 3 refused."""
+    from . import intake
+
+    body = os.environ.get("FORM_BODY", "")
+    reply = Path(args.reply)
+    try:
+        out = intake.handle(args.kind, body, ROOT)
+    except intake.IntakeError as e:
+        reply.write_text(
+            f"Nothing was saved: {e}\n\nTo fix it: open **Issues → New issue**, pick the same form and fill it "
+            "again (your text is still above, so you can copy it). Then close this one.\n",
+            encoding="utf-8",
+        )
+        print("refused")
+        return 3
+    for rel, content in out.files.items():
+        if not rel.startswith("me/") or ".." in rel:
+            raise SystemExit(f"refusing to write outside me/: {rel}")
+        p = ROOT / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content, encoding="utf-8")
+    if out.requeue:
+        rq = ROOT / "me" / "requeue.txt"
+        old = rq.read_text(encoding="utf-8").split() if rq.exists() else []
+        rq.write_text("\n".join(dict.fromkeys(old + out.requeue)) + "\n", encoding="utf-8")
+    reply.write_text("\n".join(f"- {n}" for n in out.notes) + "\n", encoding="utf-8")
+    if out.dry_run:
+        Path(args.reply + ".dryrun").write_text("1")
+    print("saved: " + ", ".join(sorted(out.files)))
+    return 0
+
+
 def cmd_bank_check(args) -> int:
     """Check the knowledge bank. With --cv, every bullet must be traceable to the CV text:
     each number and capitalised name in a bullet has to appear in the CV."""
@@ -588,6 +623,9 @@ def build_parser() -> argparse.ArgumentParser:
     pr = sub.add_parser("probe")
     pr.add_argument("--limit", type=int, default=15)
     sub.add_parser("profiles")
+    it = sub.add_parser("intake", help="read a submitted issue form into me/ (body in $FORM_BODY)")
+    it.add_argument("--kind", required=True, choices=["auto", "setup", "answer", "search", "pause", "submit", "add"])
+    it.add_argument("--reply", default="out/intake_reply.md")
     bc = sub.add_parser("bank-check")
     bc.add_argument("--cv", help="plain-text copy of your CV to trace every bullet against")
     stt = sub.add_parser("status")
@@ -614,6 +652,7 @@ COMMANDS = {
     "rehearse": cmd_rehearse,
     "profiles": cmd_profiles,
     "bank-check": cmd_bank_check,
+    "intake": cmd_intake,
     "digest": cmd_digest,
     "doctor": cmd_doctor,
     "review": cmd_review,

@@ -1,0 +1,22 @@
+name: 3. Change my job search
+description: Different job titles, cities, or words that rule a job out.
+title: Change my job search
+labels:
+- jobpilot-search
+body:
+- type: textarea
+  id: titles
+  attributes:
+    label: Job titles you want
+    description: One per line. This replaces the current list.
+  validations:
+    required: true
+- type: input
+  id: places
+  attributes:
+    label: Other cities, or 'remote' (optional)
+- type: input
+  id: avoid
+  attributes:
+    label: Words that rule a job out (optional)
+    placeholder: manager, intern, frontend

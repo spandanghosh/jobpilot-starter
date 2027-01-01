@@ -56,6 +56,26 @@ def _created(c: dict) -> float:
         return 0.0
 
 
+def _allowed_authors() -> list[str]:
+    """Who may send a code: the repository owner (your own account, which a Claude relay also uses).
+    JOBPILOT_CODE_FROM (comma-separated logins) can add others."""
+    extra = [x.strip().lower() for x in os.environ.get("JOBPILOT_CODE_FROM", "").split(",") if x.strip()]
+    owner = os.environ.get("GITHUB_REPOSITORY_OWNER") or os.environ.get("GITHUB_REPOSITORY", "/").split("/")[0]
+    return [x for x in [owner.lower(), *extra] if x]
+
+
+def _first_line(body: str) -> str:
+    """The first real line of a reply: skips blank lines, stops at quoted mail ('>' or 'On ... wrote:')."""
+    for line in body.replace("\r\n", "\n").split("\n"):
+        t = line.strip()
+        if not t:
+            continue
+        if t.startswith(">") or re.match(r"^on .+ wrote:$", t, re.I):
+            return ""
+        return t
+    return ""
+
+
 def available() -> bool:
     return bool((os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")) and os.environ.get("GITHUB_REPOSITORY"))
 
@@ -81,16 +101,28 @@ def request_code(job_id: str, company: str, timeout_s: int = 600, poll_s: int = 
     repo = os.environ["GITHUB_REPOSITORY"]
     num = _relay_issue(repo) if gh is _gh else 1
     since = int(time.time())
-    waiting = gh("POST", f"/repos/{repo}/issues/{num}/comments", {"body": f"WAITING {job_id} {company} {since}"})
+    allowed = _allowed_authors()
+    mention = f"@{allowed[0]} " if allowed else ""
+    body = (
+        f"WAITING {job_id} {company} {since}\n\n"
+        f"{mention}{company} just emailed you a security code. **Reply to this email with only the code** "
+        f"(or comment it here) within {timeout_s // 60} minutes. If you miss it, the job stays in your daily email "
+        "to apply yourself."
+    )
+    waiting = gh("POST", f"/repos/{repo}/issues/{num}/comments", {"body": body})
     deadline = time.time() + timeout_s
     pat = re.compile(rf"^CODE\s+{re.escape(job_id)}\s+(\d{{4,10}})\s*$")
+    bare = re.compile(r"^(?:code[:\s]*)?(\d{4,10})[.!]?$", re.I)  # an email reply with just the code
     try:
         while time.time() < deadline:
             for c in gh("GET", f"/repos/{repo}/issues/{num}/comments?per_page=100") or []:
                 if _created(c) < since - 5:  # only a reply to THIS request (old codes are spent)
                     continue
-                first = ((c.get("body") or "").strip().splitlines() or [""])[0]  # tools may add a footer
-                m = pat.match(first.strip())
+                author = ((c.get("user") or {}).get("login") or "").lower()
+                if allowed and author not in allowed:  # only you (or your own Claude relay) can send a code
+                    continue
+                first = _first_line(c.get("body") or "")  # tools and mail apps add footers and quotes
+                m = pat.match(first) or bare.match(first)
                 if m:
                     gh("DELETE", f"/repos/{repo}/issues/comments/{c['id']}")
                     log.info("security code for %s received through the relay", company)

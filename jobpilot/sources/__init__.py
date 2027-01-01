@@ -193,4 +193,7 @@ def fetch_all(
             health[c["name"]] = f"error: {type(e).__name__}"
             log.exception("board %s crashed", c["name"])
     jobs.extend(inbox(inbox_path, warnings))
+    mine = Path(inbox_path).resolve().parent.parent / "me" / "inbox.jsonl"  # the "Add a job I found" form
+    if mine.exists() and mine.resolve() != Path(inbox_path).resolve():
+        jobs.extend(inbox(str(mine), warnings))
     return jobs, health, warnings

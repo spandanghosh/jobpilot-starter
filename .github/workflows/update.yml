@@ -14,6 +14,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write     # if GitHub won't let Actions open the pull request, say so in an issue instead
 
 jobs:
   update:
@@ -24,6 +25,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
       - name: Bring in the engine files from the template
         env:
           SOURCE: ${{ inputs.source }}
@@ -47,12 +52,33 @@ jobs:
             echo "Already up to date."
             exit 0
           fi
-          git push -q -u origin "$BR"
-          # workflow files can't be changed with the built-in token: list them for the user instead
-          WF=$(git diff --name-only HEAD template/main -- .github/workflows | tr '\n' ' ')
-          printf '%s\n\n' "Engine update from ${SOURCE}. Your me/ folder and settings are untouched." \
-            "CI runs the tests on this pull request; merge it when it is green." > /tmp/body.md
-          if [ -n "$WF" ]; then
-            printf '%s\n' "Also changed upstream, copy by hand (GitHub does not let Actions edit workflows): ${WF}" >> /tmp/body.md
+          # test the update BEFORE offering it (pull requests opened by Actions don't start CI themselves)
+          pip install -q -r requirements.txt pytest
+          python -m playwright install --with-deps chromium > /tmp/pw.log 2>&1 || cat /tmp/pw.log
+          if ! TZ=UTC python -m pytest -q > /tmp/tests.log 2>&1; then
+            tail -30 /tmp/tests.log
+            echo "::warning::the update failed its tests here, so it isn't offered this week"; exit 0
           fi
-          gh pr create --title "jobpilot update" --body-file /tmp/body.md --head "$BR"
+          git push -q -u origin "$BR"
+          # workflow files can't be changed with the built-in token: give two links per file instead
+          WF=$(git diff --name-only HEAD template/main -- .github/workflows | tr '\n' ' ')
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          {
+            printf '%s\n\n' "@${OWNER} an update to jobpilot is ready. It changes only jobpilot's own program, never your CV, answers or job searches, and it already passed its tests."
+            printf '%s\n\n' "To install it: click the green **Merge pull request** button below, then **Confirm merge**. If you'd rather not, close this; next Monday brings a fresh one."
+            if [ -n "$WF" ]; then
+              printf '%s\n\n' "**One extra step (optional but recommended):** some automatic parts can't update themselves. For each file below, open the new version, copy all of it, open yours, paste over everything, and click **Commit changes**. Until then they keep working as they are."
+              for f in $WF; do
+                printf -- '- %s: [new version](https://github.com/%s/blob/main/%s) → [yours](https://github.com/%s/edit/main/%s)\n' "$f" "$SOURCE" "$f" "$GITHUB_REPOSITORY" "$f"
+              done
+            fi
+          } > /tmp/body.md
+          if ! gh pr create --title "jobpilot update (click Merge to install)" --body-file /tmp/body.md --head "$BR"; then
+            # "Allow GitHub Actions to create pull requests" is off: tell the owner, with a one-click link
+            {
+              printf '%s\n\n' "@${OWNER} an update to jobpilot is ready, but GitHub didn't let jobpilot open it for you."
+              printf '%s\n\n' "Install it: [open the update](https://github.com/${GITHUB_REPOSITORY}/compare/main...${BR}?expand=1) → **Create pull request** → **Merge pull request** → **Confirm merge**."
+              printf '%s\n' "To get updates with one click from now on: **Settings → Actions → General → Workflow permissions**, tick **Allow GitHub Actions to create and approve pull requests**, **Save**."
+            } > /tmp/issue.md
+            gh issue create --title "jobpilot update ready" --body-file /tmp/issue.md
+          fi

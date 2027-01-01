@@ -2,7 +2,7 @@
 
 run_update     right after each apply run: applied in this run (with links), every miss with its
                RCA and whether it will be retried, and today's running total.
-status_update  check-in at 09:01 / 20:07 IST: confirms the expected run happened (watchdog) and
+status_update  check-in after each run window: confirms the expected run happened (watchdog) and
                summarises the day so far.
 """
 
@@ -47,7 +47,7 @@ def _tzlabel(dt: datetime | None = None) -> str:
     return (dt or datetime.now(timezone.utc)).astimezone(_zone()).tzname() or "local"
 
 
-SLOTS = {"morning": "08:37", "evening": "19:37"}
+SLOTS = {"morning": "08:00", "evening": "20:00"}  # start of each run window, your local time (jobpilot/slots.py)
 
 
 def _ist_now(now: datetime | None = None) -> datetime:
@@ -98,6 +98,43 @@ def _applied_lines(rows) -> list[str]:
     return out
 
 
+def test_run_update(tracker, report, cfg: dict) -> tuple[str, str]:
+    """The email after a test run (the one right after setup): what it found, in plain words."""
+    from .digest import _repo_url
+
+    found = tracker.rows("missed_since", (report.started,)) + tracker.rows("applied_since", (report.started,))
+    title = f"jobpilot test: found {len(found)} job{'s' if len(found) != 1 else ''} for you (nothing was sent)"
+    md = [
+        f"# {title}",
+        "",
+        "This was a test. **Nothing was submitted and no employer was contacted.** These are the jobs jobpilot "
+        "would prepare for you now:",
+        "",
+    ]
+    for r in found[:40]:
+        md.append(f"- **{r['company']}**: [{r['title']}]({r['url']})")
+    if len(found) > 40:
+        md.append(f"- and {len(found) - 40} more")
+    base = _repo_url()
+    change = (
+        f"[Change my job search]({base}/issues/new?template=3-search.yml)"
+        if base
+        else "the 'Change my job search' form"
+    )
+    if not found:
+        md += [f"No jobs matched yet. Try more or broader job titles with {change}."]
+    fetch_errors = sum(len(s.errors) for s in report.stages if s.name == "fetch")
+    md += [
+        "",
+        "**What happens next:** jobpilot now runs twice a day by itself. Every evening you get one email with the "
+        "new jobs, each with its link and your tailored CV, and anything it needs from you.",
+        f"Not the right jobs? {change}." if found else "",
+    ]
+    if fetch_errors:
+        md += ["", f"_{fetch_errors} job board(s) didn't respond this time; nothing for you to do._"]
+    return title, "\n".join(x for x in md if x is not None)
+
+
 def run_update(tracker, report, cfg: dict) -> tuple[str, str]:
     since = report.started
     applied = tracker.rows("applied_since", (since,))
@@ -116,8 +153,8 @@ def run_update(tracker, report, cfg: dict) -> tuple[str, str]:
         if due > started + timedelta(hours=6):  # slot belongs to the previous day (e.g. evening run after midnight)
             due -= timedelta(days=1)
         late = int((started - due).total_seconds() // 60)
-        if late >= 20:
-            delay = f"scheduled {SLOTS[slot]} {_tzlabel()}, started {started:%H:%M} {_tzlabel()}: GitHub delayed it {late // 60}h {late % 60}m"
+        if late >= 180:  # after the end of its 3-hour window: GitHub started it late
+            delay = f"due {SLOTS[slot]} {_tzlabel()}, started {started:%H:%M} {_tzlabel()}: GitHub delayed it {late // 60}h {late % 60}m"
     title = (
         f"jobpilot {today} {slot} run: applied {len(applied)}, {len(missed)} not applied (today {total_today}/{cap})"
     )
@@ -165,7 +202,7 @@ def status_update(tracker, slot: str, cfg: dict, now: datetime | None = None) ->
         r
         for r in runs
         if datetime.fromisoformat(r["started"]).astimezone(IST)
-        >= expected - timedelta(minutes=45)  # on-time runs start ~15 min early
+        >= expected - timedelta(minutes=60)  # on-time runs started by a scheduled task can be up to ~40 min early
     ]
     alert = not happened
     applied_today = tracker.applied_today()

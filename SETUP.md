@@ -1,6 +1,32 @@
 # Set up jobpilot (about 10 minutes, all in the browser)
 
-You need a GitHub account. Nothing is installed on your computer.
+You need a GitHub account. Nothing is installed on your computer, and you never edit a file.
+
+1. **Make your own private copy.** On the jobpilot template page click **Use this template → Create a
+   new repository**, choose **Private**, and create it.
+2. **Let it open updates for you (one-time).** In your copy: **Settings → Actions → General**, scroll
+   to *Workflow permissions*, tick **Allow GitHub Actions to create and approve pull requests**, **Save**.
+3. **Turn on emails.** github.com → your photo → **Settings → Notifications**: tick **Email** for
+   *Participating, @mentions and custom*.
+4. **Fill in the setup form.** In your copy: **Issues → New issue → 1. Set me up**. About 10 minutes
+   later you get an email with the jobs it found. Nothing is sent to any employer.
+
+Everything else is a form too: **Issues → New issue**.
+
+| Form | Use it to |
+|---|---|
+| 2. Answer a question | answer something a job form asked (the daily email links to it, filled in) |
+| 3. Change my job search | different job titles, cities, or words that rule a job out |
+| 4. Pause or resume | stop jobpilot for a while |
+| 5. Let the bot submit | let it press Submit for you (off until you switch it on) |
+| 6. Add a job I found | get a tailored CV for a job you found elsewhere |
+
+**If a form says "Nothing was saved"**, read why, then open **Issues → New issue**, pick the same form
+and fill it again (your text is still on the old one, so you can copy it). Then close the old one.
+**No email after 30 minutes?** Check spam for mail from GitHub notifications, or open your copy's
+**Issues** tab: every report is there too.
+
+## Advanced: edit the files yourself
 
 1. **Create your own private copy.** On the jobpilot template page click **Use this template → Create a
    new repository**, choose **Private**, and create it. (Don't fork: forks of public repos are public,
@@ -18,15 +44,15 @@ You need a GitHub account. Nothing is installed on your computer.
      packs in `packs/`.
 4. **Test it.** **Actions → jobpilot-schedule → Run workflow**, mode `dry-run`. Within ~10 minutes you
    get a GitHub notification email with the jobs it picked, each with a link and why.
-5. **That's it.** From now on it runs by itself (times in IST; change the `cron` lines in
-   `.github/workflows/schedule.yml` for your timezone):
+5. **That's it.** From now on it runs by itself, in your local time (from the city you picked, or
+   `timezone:` in `me/identity.yaml`):
 
-   | When | What you get |
+   | When (your time) | What you get |
    |---|---|
-   | 08:37 and 19:37 | applies (or prepares) up to your daily cap; an email right after with every job, link and, for misses, the root cause and fix |
-   | 09:01 and 20:07 | check-in: confirms the run happened, alerts if it didn't |
-   | 22:07 | daily digest + draft cold emails (never sent automatically) |
-   | Sunday 21:07 | weekly pilot report: every application and the exact CV sent, plus a CSV to record outcomes |
+   | 08-11 and 20-23 | applies (or prepares) up to your daily cap |
+   | 11-14 and 02-05 | check-in: alerts you only if a run didn't happen |
+   | 23-02 | the daily email: what it applied to, what needs you, draft cold emails (never sent automatically) |
+   | Sunday 14-17 | weekly report: every application and the exact CV sent, plus a CSV to record outcomes |
 
 Emails come from GitHub to your account's email. Check **github.com/settings/notifications**: tick
 **Email** under *Participating, @mentions and custom*.

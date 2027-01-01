@@ -6,34 +6,52 @@ scores the rest against a bank of **true** CV bullets, renders a tailored one-pa
 match, fills simple application forms, and at night gives you a digest plus cold-email drafts
 to review and send yourself.
 
-```
-08:30 / 19:30  fetch ─► filter ─► score ─► tailor 1-page CV ─► apply (Tier A) / queue (Tier B)
-22:00          digest + outreach drafts ─► you review, click submit, send emails
-```
+## Start here (about 10 minutes, no coding, nothing to install)
 
-## Start here (about 15 minutes, no coding)
+1. **Make your own private copy.** Click **Use this template → Create a new repository** (top right),
+   choose **Private**, then **Create repository**. Don't fork: a fork of a public repository is public.
+2. **Two settings, one time.** In your copy: **Settings → Actions → General → Workflow permissions**,
+   tick **Allow GitHub Actions to create and approve pull requests**, **Save** (so updates can reach
+   you). Then github.com → your photo → **Settings → Notifications**: tick **Email** for
+   *Participating, @mentions and custom*.
+3. **Fill in one form, in your copy.** In your new repository open **Issues → New issue → 1. Set me
+   up**. Paste your CV, pick your city and the jobs you want, and click **Create**. jobpilot saves it
+   to your private files, removes it from the page, replies with what it did, and starts a test run.
+   (Never fill the form on the public template page itself: only in your private copy.)
+   About 10 minutes later you get the first email with the jobs it found. No email after 30
+   minutes? Check spam for mail from GitHub notifications, or open your copy's **Issues** tab.
 
-1. Click **Use this template → Create a new repository** (top right of this page). Choose
-   **Private**, not public: your CV and contact details will live in it. Don't fork: a fork of a
-   public repository is public.
-2. In your new repository open **Actions**, enable workflows if asked, then
-   **jobpilot-setup → Run workflow**. It creates your `me/` folder.
-3. Set it up with Claude, whichever you use:
-   - **Claude Code in VS Code (easiest):** clone your repository, open it in VS Code, start Claude
-     Code and say **"set me up"**. It asks for your CV and the jobs you want, fills everything in,
-     sets your time zone and runs a test.
-   - **Claude chat app:** follow [SETUP.md → Using the Claude chat app](SETUP.md#using-the-claude-chat-app).
-     Claude turns your CV into the files, and you paste them into GitHub's editor.
-4. Test: **Actions → jobpilot-schedule → Run workflow → mode `dry-run`**. Nothing is submitted.
-5. Make sure GitHub emails you: **github.com → Settings → Notifications → Issues** on. One email a
-   day lists what it applied to (with the CV it used) and what needs you.
+That's it. Every day an email lists what it found and what needs you, each job with its link and
+your tailored CV. It only **prepares** applications: you press Submit yourself, until you choose
+**Issues → New issue → 5. Let the bot submit**.
 
-It never submits anything until **you** change `auto_submit` to `true` in `me/identity.yaml`.
+**Everything else is a form too** (Issues → New issue): *Answer a question* (the email links to it
+with the question filled in), *Change my job search*, *Pause or resume*, *Let the bot submit*,
+*Add a job I found*.
+Legal questions (visa, sponsorship, work permission, citizenship) are never saved: jobpilot
+answers those by country rules, or you do on the employer's form.
+
+**Security codes.** Some employers email a code after you apply. jobpilot @mentions you: reply to
+that GitHub email with just the code, within 10 minutes.
+
 **Updates arrive by themselves.** Every Monday your copy opens a pull request with the latest
-improvements from the template. Read it, then click **Merge**. Your `me/` folder, your job searches
-and your settings are never touched. If the pull request lists workflow files, copy those by hand
-(GitHub doesn't let a workflow change workflow files). Want it sooner? **Actions → jobpilot-update
-→ Run workflow**.
+improvements. Read it, then click **Merge**. Your files in `me/` are never touched. If it lists
+workflow files, copy those by hand (GitHub doesn't let a workflow change workflow files).
+
+Your copy must be under your own GitHub account (not an organisation): jobpilot only reads forms and
+security codes from the repository's owner.
+
+**Using Claude?** You can skip the form: open your copy in VS Code with Claude Code and say
+**"set me up"**, or follow [SETUP.md → Using the Claude chat app](SETUP.md#using-the-claude-chat-app).
+
+<details><summary>For developers</summary>
+
+```
+morning and evening  fetch ─► filter ─► score ─► tailor 1-page CV ─► apply (Tier A) / queue (Tier B)
+late evening         daily email + outreach drafts ─► you review, click submit, send emails
+```
+
+</details>
 
 ## How it is personalised (V1)
 
@@ -101,8 +119,9 @@ python -m jobpilot export                     # out/tracker.csv
 
 ### Scheduling: hands-off in GitHub Actions (recommended)
 `.github/workflows/schedule.yml` runs in GitHub's cloud, so your laptop can be off:
-08:37 IST and 19:37 IST apply runs (up to `daily_application_cap`, default 25), 22:07 IST
-digest + outreach drafts, posted as a GitHub issue so you get a notification.
+a morning run (08-11 your time) and an evening run (20-23), then the daily email (23-02) with
+outreach drafts, posted as a GitHub issue so you get a notification. Your time zone comes from the
+city in the setup form (`timezone:` in `me/identity.yaml`); no workflow editing.
 
 1. Keep the repository **private** (the workflow refuses to run on a public repo, because the
    run artifacts contain your CVs and contact details).

@@ -1,15 +1,12 @@
 name: jobpilot-schedule
 run-name: ${{ github.event_name == 'workflow_dispatch' && format('{0} {1}', inputs.mode, inputs.slot) || 'scheduled' }}
 # Runs in GitHub's cloud: your laptop can be off.
-# Times are UTC (IST = UTC+5:30). Odd minutes avoid GitHub's top-of-the-hour queue.
+# Wakes every 3 hours; jobpilot/slots.py picks the job for that window in YOUR local time (from the
+# city in the setup form): morning run 08-11, evening run 20-23, daily email 23-02, check-ins after
+# each run, weekly report Sunday afternoon. Other windows stop after a few seconds.
 on:
   schedule:
-    - cron: "7 3 * * *"     # 08:37 IST  morning run (update emailed as soon as it finishes)
-    - cron: "31 3 * * *"    # 09:01 IST  morning check-in (alerts if the run didn't happen)
-    - cron: "7 14 * * *"    # 19:37 IST  evening run (update emailed as soon as it finishes)
-    - cron: "37 14 * * *"   # 20:07 IST  evening check-in
-    - cron: "37 16 * * *"   # 22:07 IST  daily digest + outreach drafts
-    - cron: "37 15 * * 0"   # Sun 21:07 IST  weekly pilot report (every application + the CV sent)
+    - cron: "7 */3 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -23,16 +20,12 @@ on:
         default: ""
 
 env:
-  JOBPILOT_TZ: Asia/Kolkata   # your time zone (IANA name). The crons above are UTC; "set me up" adjusts both.
+  JOBPILOT_TZ: Asia/Kolkata   # used only if me/identity.yaml has no `timezone:` (the setup form writes it)
 
 permissions:
   contents: write   # CV library release (downloadable CV per job); nothing else is written
   issues: write
   actions: read     # to see whether an on-time run already did this slot
-
-concurrency:
-  group: jobpilot
-  cancel-in-progress: false
 
 jobs:
   ready:
@@ -43,6 +36,9 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ok: ${{ steps.check.outputs.ok }}
+      mode: ${{ steps.slot.outputs.mode }}
+      slot: ${{ steps.slot.outputs.slot }}
+      tz: ${{ steps.slot.outputs.tz }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,13 +46,29 @@ jobs:
             me
             profile
             config.local.yaml
-          sparse-checkout-cone-mode: true
+            jobpilot/slots.py
+          sparse-checkout-cone-mode: false
+      - id: slot
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_SLOT: ${{ inputs.slot }}
+        run: |
+          python3 jobpilot/slots.py > slot.txt
+          cat slot.txt >> "$GITHUB_OUTPUT"
+          if [ "$EVENT" != "schedule" ]; then   # started by hand or by a scheduled task: do what was asked
+            echo "mode=$INPUT_MODE" >> "$GITHUB_OUTPUT"
+            case "$INPUT_SLOT" in morning|evening) echo "slot=$INPUT_SLOT" ;; *) echo "slot=manual" ;; esac >> "$GITHUB_OUTPUT"
+          fi
+          cat slot.txt
       - id: check
         env:
           HAS_PROFILE: ${{ secrets.JOBPILOT_PROFILE_B64 != '' }}
           HAS_LOCAL: ${{ secrets.JOBPILOT_LOCAL_CONFIG_B64 != '' }}
           EVENT: ${{ github.event_name }}
+          MODE: ${{ steps.slot.outputs.mode }}
         run: |
+          if [ "$MODE" = skip ]; then echo "ok=false" >> "$GITHUB_OUTPUT"; echo "Nothing to do in this window."; exit 0; fi
           # same rule as the "Personal files" step: a CV bank AND an identity, from a secret or a file
           bank=false; ident=false
           if [ "$HAS_PROFILE" = "true" ] || [ -f me/bank.yaml ] || [ -f profile/master_profile.yaml ]; then bank=true; fi
@@ -74,6 +86,13 @@ jobs:
     if: ${{ needs.ready.outputs.ok == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # one real run at a time; the quick check above is outside this queue, so a wake-up with nothing
+    # to do never cancels a run waiting its turn
+    concurrency:
+      group: jobpilot
+      cancel-in-progress: false
+    env:
+      JOBPILOT_TZ: ${{ needs.ready.outputs.tz }}   # your time zone, for the times in every report
     steps:
 
       - uses: actions/checkout@v4
@@ -84,16 +103,18 @@ jobs:
           cache: pip
 
       - name: Install
+        env:
+          MODE: ${{ needs.ready.outputs.mode }}
         run: |
           # quiet installs: the output is printed only when a step fails
           pip install -q --disable-pip-version-check -r requirements.txt
           # Chromium is needed to render CVs (run / dry-run / weekly), not for check-ins or the digest
-          if [ "${{ github.event.schedule }}" != "31 3 * * *" ] && [ "${{ github.event.schedule }}" != "37 14 * * *" ]; then
+          case "$MODE" in status-morning|status-evening|skip) ;; *)
             if ! python -m playwright install --with-deps chromium > /tmp/playwright-install.log 2>&1; then
               cat /tmp/playwright-install.log; exit 1
             fi
-            echo "chromium installed"
-          fi
+            echo "chromium installed" ;;
+          esac
 
       - name: Personal files (secrets if set, otherwise the me/ folder)
         env:
@@ -122,21 +143,11 @@ jobs:
         id: mode
         env:
           SCHEDULE: ${{ github.event.schedule }}
-          INPUT_MODE: ${{ inputs.mode }}
-          INPUT_SLOT: ${{ inputs.slot }}
+          MODE: ${{ needs.ready.outputs.mode }}
+          SLOT: ${{ needs.ready.outputs.slot }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          case "$SCHEDULE" in
-            "37 16 * * *") MODE=digest ;;
-            "31 3 * * *") MODE=status-morning ;;
-            "37 14 * * *") MODE=status-evening ;;
-            "37 15 * * 0") MODE=weekly ;;
-            "") MODE="$INPUT_MODE" ;;
-            *) MODE=run ;;
-          esac
           case "$MODE" in run|dry-run|digest|status-morning|status-evening|weekly|probe|inspect|rehearse) ;; *) echo "invalid mode"; exit 1 ;; esac
-          case "$SCHEDULE" in "7 3 * * *") SLOT=morning ;; "7 14 * * *") SLOT=evening ;; *) SLOT=manual ;; esac
-          if [ -z "$SCHEDULE" ]; then case "$INPUT_SLOT" in morning|evening) SLOT="$INPUT_SLOT" ;; esac; fi
           # GitHub often starts scheduled runs hours late. If an on-time run (started by a Claude
           # scheduled task) already did this slot in the last 12 hours, skip: that run had the
           # security-code relay watching, this late one would not.

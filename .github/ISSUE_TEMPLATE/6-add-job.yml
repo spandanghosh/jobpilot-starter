@@ -1,0 +1,35 @@
+name: 6. Add a job I found
+description: Found a job somewhere else (LinkedIn, a company site, a friend)? Add it and get a tailored
+  CV for it.
+title: Add a job I found
+labels:
+- jobpilot-add
+body:
+- type: input
+  id: url
+  attributes:
+    label: Job link
+    placeholder: https://...
+  validations:
+    required: true
+- type: input
+  id: title
+  attributes:
+    label: Job title
+  validations:
+    required: true
+- type: input
+  id: company
+  attributes:
+    label: Company
+  validations:
+    required: true
+- type: input
+  id: location
+  attributes:
+    label: Location (optional)
+- type: textarea
+  id: description
+  attributes:
+    label: Job description (paste it, optional)
+    description: Helps jobpilot match your CV to it.

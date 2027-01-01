@@ -206,6 +206,11 @@ class Context:
 
 def _user_answer(label: str, ctx: Context):
     for u in ctx.user or []:
+        if u.get("from") == "form":  # saved through the Answer form: never for a legal question
+            from ..intake import is_legal_question
+
+            if is_legal_question(label):
+                continue
         if u.get("abroad_only") and canon(ctx.market) == canon(ctx.home):
             continue
         try:
