@@ -29,8 +29,11 @@ to review and send yourself.
    day lists what it applied to (with the CV it used) and what needs you.
 
 It never submits anything until **you** change `auto_submit` to `true` in `me/identity.yaml`.
-Get later improvements with **Actions → jobpilot-update → Run workflow** (opens a pull request;
-your files are never touched).
+**Updates arrive by themselves.** Every Monday your copy opens a pull request with the latest
+improvements from the template. Read it, then click **Merge**. Your `me/` folder, your job searches
+and your settings are never touched. If the pull request lists workflow files, copy those by hand
+(GitHub doesn't let a workflow change workflow files). Want it sooner? **Actions → jobpilot-update
+→ Run workflow**.
 
 ## How it is personalised (V1)
 
