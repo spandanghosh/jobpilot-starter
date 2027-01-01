@@ -36,22 +36,22 @@ def test_each_job_happens_exactly_once_a_day_in_local_time(tz):
     for (date, slot), hours in seen.items():
         assert len(hours) == 1, (tz, date, slot, hours)
         per_day.setdefault(date, set()).add(slot)
-    assert any(v == {"morning", "evening"} for v in per_day.values())
+    assert any(v == {"night", "evening"} for v in per_day.values())
     for (_date, slot), (hour,) in seen.items():
-        assert (8 <= hour < 11) if slot == "morning" else (20 <= hour < 23)
+        assert (5 <= hour < 8) if slot == "night" else (20 <= hour < 23)
 
 
 def test_india_times_are_close_to_the_old_ones():
     plan = day_plan("Asia/Kolkata", datetime(2027, 1, 3))  # a Sunday
-    assert plan["run:morning"] == "08:37" and plan["run:evening"] == "20:37"
-    assert plan["status-morning"] == "11:37" and plan["digest"] == "23:37" and plan["weekly"] == "14:37"
+    assert plan["run:night"] == "05:37" and plan["run:evening"] == "20:37"  # fallbacks for the Claude tasks
+    assert plan["status-night"] == "08:37" and plan["digest"] == "23:37" and plan["weekly"] == "14:37"
 
 
 def test_weekly_only_on_sunday_and_daylight_saving_keeps_the_runs():
     assert "weekly" not in day_plan("Asia/Kolkata", datetime(2027, 1, 4))
     for day in (datetime(2027, 3, 28), datetime(2027, 10, 31)):  # Europe's clock changes
         plan = day_plan("Europe/Berlin", day)
-        assert "run:morning" in plan and "run:evening" in plan
+        assert "run:night" in plan and "run:evening" in plan
 
 
 def test_time_zone_comes_from_the_setup_form_then_the_workflow(tmp_path):

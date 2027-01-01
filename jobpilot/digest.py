@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import html
 import re
-from datetime import date
 from pathlib import Path
 
 
@@ -12,7 +11,13 @@ def _report_errors(report, tracker=None) -> list[str]:
     """Errors from today's earlier runs (stored in the tracker) plus this process's report."""
     out = []
     if tracker is not None:
-        for run in tracker.runs_on(date.today().isoformat()):
+        from datetime import timezone as _tz
+
+        from .updates import _ist_now
+
+        local = _ist_now()
+        since = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(_tz.utc).isoformat()
+        for run in tracker.runs_since(since):  # your local day, so a 03:23 night run is included
             for s in run["stages"]:
                 out += [
                     f"[{run['mode']} {run['started'][11:16]}Z] {s['name']}: {e['item']}: {e['error']} {e['at']}".strip()
@@ -43,7 +48,7 @@ def write(
     midnight = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(_tz.utc).isoformat()
     applied = tracker.rows("applied_since", (midnight,))  # your local day, not the server's UTC day
     review = tracker.rows("needs_review")
-    failed = tracker.rows("failed_on", (today,))
+    failed = tracker.rows("failed_since", (midnight,))
     parts = [
         f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>jobpilot {today}</title>
 <style>body{{font:14px/1.45 system-ui,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#1b1b1b}}

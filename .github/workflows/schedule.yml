@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "run | dry-run | digest | status-morning | status-evening | weekly | probe | inspect | rehearse"
+        description: "run | dry-run | digest | status-night | status-morning | status-evening | weekly | probe | inspect | rehearse"
         default: dry-run
       slot:
         description: "morning | evening | manual (set by the on-time scheduler so reports label the run right)"
@@ -58,7 +58,7 @@ jobs:
           cat slot.txt >> "$GITHUB_OUTPUT"
           if [ "$EVENT" != "schedule" ]; then   # started by hand or by a scheduled task: do what was asked
             echo "mode=$INPUT_MODE" >> "$GITHUB_OUTPUT"
-            case "$INPUT_SLOT" in morning|evening) echo "slot=$INPUT_SLOT" ;; *) echo "slot=manual" ;; esac >> "$GITHUB_OUTPUT"
+            case "$INPUT_SLOT" in night|morning|evening) echo "slot=$INPUT_SLOT" ;; *) echo "slot=manual" ;; esac >> "$GITHUB_OUTPUT"
           fi
           cat slot.txt
       - id: check
@@ -109,7 +109,7 @@ jobs:
           # quiet installs: the output is printed only when a step fails
           pip install -q --disable-pip-version-check -r requirements.txt
           # Chromium is needed to render CVs (run / dry-run / weekly), not for check-ins or the digest
-          case "$MODE" in status-morning|status-evening|skip) ;; *)
+          case "$MODE" in status-night|status-morning|status-evening|skip) ;; *)
             if ! python -m playwright install --with-deps chromium > /tmp/playwright-install.log 2>&1; then
               cat /tmp/playwright-install.log; exit 1
             fi
@@ -147,16 +147,16 @@ jobs:
           SLOT: ${{ needs.ready.outputs.slot }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          case "$MODE" in run|dry-run|digest|status-morning|status-evening|weekly|probe|inspect|rehearse) ;; *) echo "invalid mode"; exit 1 ;; esac
+          case "$MODE" in run|dry-run|digest|status-night|status-morning|status-evening|weekly|probe|inspect|rehearse) ;; *) echo "invalid mode"; exit 1 ;; esac
           # GitHub often starts scheduled runs hours late. If an on-time run (started by a Claude
           # scheduled task) already did this slot in the last 12 hours, skip: that run had the
           # security-code relay watching, this late one would not.
-          if [ -n "$SCHEDULE" ] && [ "$MODE" = run ]; then
+          if [ -n "$SCHEDULE" ] && { [ "$MODE" = run ] || [ "$MODE" = digest ]; }; then
             SINCE=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
             DONE=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/schedule.yml/runs?event=workflow_dispatch&created=>=${SINCE}&per_page=20" \
-              --jq "[.workflow_runs[] | select(.display_title == \"run ${SLOT}\" and (.conclusion == \"success\" or .status != \"completed\"))] | length" 2>/dev/null || echo 0)
+              --jq "[.workflow_runs[] | select(.display_title == \"${MODE} ${SLOT}\" and (.conclusion == \"success\" or .status != \"completed\"))] | length" 2>/dev/null || echo 0)
             if [ "${DONE:-0}" -gt 0 ]; then
-              echo "The ${SLOT} slot already ran on time; skipping this late start." | tee -a "$GITHUB_STEP_SUMMARY"
+              echo "The ${MODE} ${SLOT} slot already ran on time; skipping this late start." | tee -a "$GITHUB_STEP_SUMMARY"
               MODE=skip
             fi
           fi

@@ -3,9 +3,11 @@
 The workflow wakes every 3 hours (at :07 UTC). Each 3-hour window of your day gets exactly one tick,
 so the plan below works in any time zone:
 
-    08-11  morning run          11-14  morning check-in     14-17  weekly report (Sundays)
-    20-23  evening run          23-02  daily email          02-05  evening check-in
-    other windows: nothing (the runner stops after a few seconds)
+    05-08  night run (fallback)      08-11  night check-in       11-14  evening check-in
+    14-17  weekly report (Sundays)   20-23  evening run          23-02  daily email (fallback)
+    other windows: nothing (the runner stops after a few seconds). The night run itself is started
+    at 03:23 by a Claude scheduled task that also relays security codes; the fallback only runs if
+    that didn't happen.
 
 Your time zone is `timezone:` in me/identity.yaml (the setup form writes it from your city), else the
 workflow's JOBPILOT_TZ, else India time. Standard library only: this runs before anything is installed.
@@ -26,12 +28,12 @@ DEFAULT_TZ = "Asia/Kolkata"
 
 # (first local hour of the window, mode, slot); windows are 3 hours long
 PLAN = [
-    (8, "run", "morning"),
-    (11, "status-morning", ""),
+    (5, "run", "night"),  # fallback only: a Claude scheduled task starts the night run at 03:23 with the relay
+    (8, "status-night", ""),
+    (11, "status-evening", ""),  # yesterday's evening run
     (14, "weekly", ""),  # Sundays only
     (20, "run", "evening"),
-    (23, "digest", ""),
-    (2, "status-evening", ""),
+    (23, "digest", ""),  # fallback only: the evening task sends the daily email ~20:45
 ]
 
 

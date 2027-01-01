@@ -14,6 +14,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from datetime import date
+import os
 import re
 from pathlib import Path
 
@@ -82,6 +83,8 @@ def _cap(ctx: Ctx) -> int:
 
 def _remaining(ctx: Ctx) -> int:
     global_left = ctx.cfg["daily_application_cap"] - ctx.tracker.applied_today()
+    if os.environ.get("JOBPILOT_SLOT") == "night":  # keep room for the evening run (jobs you answer by day)
+        global_left -= int(ctx.cfg.get("evening_reserve", 10))
     if ctx.profile_name == "default":
         return max(0, global_left)
     return max(0, min(global_left, _cap(ctx) - ctx.tracker.applied_today(ctx.profile_name)))

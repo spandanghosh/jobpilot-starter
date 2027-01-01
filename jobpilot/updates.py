@@ -47,7 +47,11 @@ def _tzlabel(dt: datetime | None = None) -> str:
     return (dt or datetime.now(timezone.utc)).astimezone(_zone()).tzname() or "local"
 
 
-SLOTS = {"morning": "08:00", "evening": "20:00"}  # start of each run window, your local time (jobpilot/slots.py)
+SLOTS = {
+    "night": "03:00",
+    "morning": "08:00",
+    "evening": "19:00",
+}  # start of each run window, your local time (jobpilot/slots.py)
 
 
 def _ist_now(now: datetime | None = None) -> datetime:
@@ -239,7 +243,8 @@ def status_update(tracker, slot: str, cfg: dict, now: datetime | None = None) ->
         f"**Queued for automatic retry / next run:** {len(retry)}",
         "",
     ]
-    applied_rows = tracker.rows("applied_on", (datetime.now(timezone.utc).date().isoformat(),))
+    local_midnight = now_ist.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+    applied_rows = tracker.rows("applied_since", (local_midnight,))
     if applied_rows:
         md += ["## Applied today", ""] + _applied_lines(applied_rows) + [""]
     return title, "\n".join(md), alert

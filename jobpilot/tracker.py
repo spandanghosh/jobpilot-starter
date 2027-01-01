@@ -34,6 +34,7 @@ QUERIES = {
     "applied_since": "status='applied' AND applied_at >= ?",
     "missed_since": "last_attempt >= ? AND status != 'applied'",
     "failed_on": "status='failed' AND substr(updated,1,10)=?",
+    "failed_since": "status='failed' AND updated >= ?",
     "backlog": "status='new' AND note LIKE 'backlog%'",
     "active_on": "status IN ('applied','needs_review','queued') AND substr(updated,1,10)=?",
 }
@@ -67,6 +68,10 @@ STATUSES = [
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+# the code never reached the form (only these two; "security code entered ..." stays with you)
+MISSED_CODE = ("security code emailed; not received in time", "security code emailed; relay unavailable")
 
 
 class Tracker:
@@ -364,6 +369,15 @@ class Tracker:
             return None
         row = self.db.execute("SELECT attempts FROM jobs WHERE id=?", (job_id,)).fetchone()
         attempts = (row["attempts"] or 0) + 1 if row else 1
+        if clicked and note.startswith(MISSED_CODE) and attempts < 2:
+            # the employer asked for a code that never reached the form, so the application isn't complete
+            # (Greenhouse shows the code field instead of "thank you"): one more try, with a fresh code
+            self.db.execute(
+                "UPDATE jobs SET status='new', note=?, attempts=?, last_attempt=?, updated=? WHERE id=?",
+                (f"backlog: retry after missed security code | {note}"[:500], attempts, _now(), _now(), job_id),
+            )
+            self.db.commit()
+            return {"category": "security_code", "retry": True, "attempts": attempts, "status": "new"}
         rca = classify(note)
         if clicked and not note.lower().startswith("submitted"):
             note = f"submitted? {note}"  # Submit was pressed: it may have gone through
@@ -432,6 +446,10 @@ class Tracker:
         payload = json.dumps([s.__dict__ for s in report.stages])
         self.db.execute("INSERT INTO runs VALUES (?,?,?,?)", (report.started, report.mode, int(report.fatal), payload))
         self.db.commit()
+
+    def runs_since(self, ts: str) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM runs WHERE started >= ? ORDER BY started", (ts,)).fetchall()
+        return [{"started": r["started"], "mode": r["mode"], "stages": json.loads(r["report"])} for r in rows]
 
     def runs_on(self, day: str) -> list[dict]:
         rows = self.db.execute("SELECT * FROM runs WHERE substr(started,1,10)=? ORDER BY started", (day,)).fetchall()

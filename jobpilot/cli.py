@@ -631,7 +631,7 @@ def build_parser() -> argparse.ArgumentParser:
     bc = sub.add_parser("bank-check")
     bc.add_argument("--cv", help="plain-text copy of your CV to trace every bullet against")
     stt = sub.add_parser("status")
-    stt.add_argument("--slot", choices=["morning", "evening"], required=True)
+    stt.add_argument("--slot", choices=["night", "morning", "evening"], required=True)
     rv = sub.add_parser("review")
     rv.add_argument("--limit", type=int, default=30)
     m = sub.add_parser("mark")

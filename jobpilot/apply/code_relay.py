@@ -56,6 +56,19 @@ def _created(c: dict) -> float:
         return 0.0
 
 
+def _awake(now=None) -> bool:
+    """08:30-22:00 your time (JOBPILOT_TZ): only then does a code request @mention (email) you."""
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    try:
+        tz = ZoneInfo(os.environ.get("JOBPILOT_TZ") or "Asia/Kolkata")
+    except Exception:  # noqa: BLE001
+        tz = ZoneInfo("Asia/Kolkata")
+    t = (now or datetime.now(timezone.utc)).astimezone(tz)
+    return (t.hour, t.minute) >= (8, 30) and t.hour < 22
+
+
 def _allowed_authors() -> list[str]:
     """Who may send a code: the repository owner (your own account, which a Claude relay also uses).
     JOBPILOT_CODE_FROM (comma-separated logins) can add others."""
@@ -102,7 +115,7 @@ def request_code(job_id: str, company: str, timeout_s: int = 600, poll_s: int = 
     num = _relay_issue(repo) if gh is _gh else 1
     since = int(time.time())
     allowed = _allowed_authors()
-    mention = f"@{allowed[0]} " if allowed else ""
+    mention = f"@{allowed[0]} " if allowed and _awake() else ""  # no GitHub email to your phone at night
     body = (
         f"WAITING {job_id} {company} {since}\n\n"
         f"{mention}{company} just emailed you a security code. **Reply to this email with only the code** "
